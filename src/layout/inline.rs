@@ -222,7 +222,7 @@ impl LineBuilder<'_> {
             }
             return;
         };
-        let (width, height) = image_size(&node.style, element, image, self.width);
+        let (width, height) = image_size(&node.style, image, self.width);
         // The space before the image has the width of a space in the image's font.
         let font = font_style(&node.style);
         let mut space = if self.pending_space && !self.line_is_empty() {
@@ -407,34 +407,26 @@ impl LineBuilder<'_> {
 /// The size of an image in CSS pixels.
 ///
 /// Without other information, it is the size of the image file (one image pixel is one CSS pixel).
-/// CSS `width` and `height` win over the HTML `width` and `height` attributes. If only one is
-/// given, the other keeps the shape (aspect ratio) of the image. `max-width` can make it smaller.
+/// CSS `width` and `height` change it. (The HTML `width` and `height` attributes are presentational
+/// hints, so they are in the style too.) If only one is given, the other keeps the shape (aspect
+/// ratio) of the image. `max-width` can make it smaller.
 ///
 /// Example: a 400x200 image with `width: 100px` is 100x50. With `max-width: 100%` in a
 /// container 300px wide, it is 300x150.
 ///
-/// `e` is the `<img>` element, for its attributes. `container` is the line width, for
-/// percentages.
-fn image_size(style: &ComputedStyle, e: &Element, image: &Image, container: f32) -> (f32, f32) {
+/// `container` is the line width, for percentages.
+fn image_size(style: &ComputedStyle, image: &Image, container: f32) -> (f32, f32) {
     // Turns a CSS `width` or `max-width` into pixels. `None` means "no value".
     let css_width = |l: Length| match l {
         Length::Px(v) => Some(v),
         Length::Percent(p) => Some(container * p / 100.0),
         Length::Auto => None,
     };
-    // Reads the HTML `width` or `height` attribute as pixels: "80" and "80px" give 80.
-    // A value that is not a number counts as no value.
-    let attr = |name: &str| {
-        e.attr(name)
-            .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
-    };
-    // The CSS width wins. Without it, the `width` attribute applies.
-    let width = css_width(style.width).or_else(|| attr("width"));
-    // A percentage height needs the container height, which is not known. It counts as auto,
-    // and then the `height` attribute applies.
+    let width = css_width(style.width);
+    // A percentage height needs the container height, which is not known. It counts as auto.
     let height = match style.height {
         Length::Px(v) => Some(v),
-        _ => attr("height"),
+        _ => None,
     };
 
     // The aspect ratio is height / width. An image 0 pixels wide gets ratio 1, so that the

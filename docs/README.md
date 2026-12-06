@@ -511,3 +511,22 @@ Paint adds an `Image` display command. `Canvas::draw_image` scales the image to 
 `image_size`), `src/paint.rs` (the `Image` command), `src/canvas.rs` (`draw_image`), in this order.
 
 **Try:** `cargo run -- --screenshot cat.png https://en.wikipedia.org/wiki/Cat`
+
+### 25. Turn presentational HTML attributes into CSS
+
+Before CSS, HTML had attributes that set style, for example `<td bgcolor="#f60" width="50%" align="center">`.
+Browsers still support them, and many old pages use them. The HTML specification calls them presentational hints.
+`presentational_hints` turns these attributes into CSS text, and the CSS parser reads it. So the rest of the style stage needs no change.
+Hints act like author rules with specificity 0 that come before all author stylesheets. So any page rule wins over a hint.
+`bgcolor` sets the background color, and `<font color>` and `<body text>` set the text color.
+`width` and `height` apply only to the elements that HTML lists for them. `html_length` turns "50" into "50px" and keeps "50%".
+`align` aligns the text. On a table, `align="center"` centers the table box with auto margins.
+Color attributes use the legacy color rules. `legacy_color` reads values that are not CSS colors, for example `ff6600` without '#'.
+`<table border>` draws a border around the table and around each cell. `cellpadding` gives each cell its padding.
+The image size code now reads only the style, because the `width` and `height` attributes of `<img>` are hints too.
+Tables still lay out as blocks in this step, so the cells stack from top to bottom.
+
+**Read:** `src/style/mod.rs` (`presentational_hints`, `html_length`, `legacy_color`, `table_border`, and the hints in
+`cascade`), `src/layout/inline.rs` (`image_size`), in this order.
+
+**Try:** `cargo run -- --dump-style https://news.ycombinator.com`

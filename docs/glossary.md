@@ -30,6 +30,7 @@ The terms that the code comments and the chapters use.
 - **Caret**: the thin vertical line in a text field that shows where typed text goes.
 - **Cascade order**: the sort order of declarations: importance, origin, specificity, then source order.
 - **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
+- **cellpadding**: an attribute of `<table>` that gives the padding of each cell of the table.
 - **Certificate**: a signed document that connects a host name to a public key.
 - **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
 - **Character reference**: a way to write a character in HTML text, for example `&amp;` for "&" or `&#60;` for "<".
@@ -94,6 +95,7 @@ The terms that the code comments and the chapters use.
 - **Layout cache**: the last layout that a page keeps. The page makes a new layout only when the viewport width changes.
 - **Layout**: the stage that gives each box a position and a size, from the style tree and the window width.
 - **Layout tree**: the tree of boxes that layout makes. Each box has a position, a size, and its edges.
+- **Legacy color**: the HTML rules for color attributes. They also read values that are not CSS colors, for example `ff6600` without '#'.
 - **Line box**: one line of inline content. It is as tall as its highest ascent plus its deepest descent.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
@@ -127,6 +129,8 @@ The terms that the code comments and the chapters use.
 - **PNG chunk**: one part of a PNG file: a length, a 4-letter type such as `IHDR` or `IDAT`, the data, and a checksum.
 - **PNG**: Portable Network Graphics. A lossless image format for pixel images.
 - **Port**: a number from 0 to 65535 that selects one program on the server. The default port of `http` is 80.
+- **Presentational attribute**: an HTML attribute that a presentational hint comes from.
+- **Presentational hint**: an old HTML attribute that sets style, for example `bgcolor` or `align`. The browser turns it into a CSS declaration with the lowest author priority.
 - **Property**: the name of one style feature, for example `color`, `margin`, or `display`.
 - **pt**: a print point, 1/72 inch. 12pt is 16px.
 - **Query**: the part of a URL after '?' that gives parameters, for example `?q=rust`.

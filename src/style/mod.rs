@@ -31,6 +31,9 @@
 //! The `hidden` attribute. An element with `hidden` gets `display: none` at the user-agent
 //! origin, so a page rule can show the element again.
 //!
+//! Presentational hints are the old HTML attributes that set style, for example
+//! `<td bgcolor=red>`. We turn them into CSS declarations with the lowest author priority.
+//!
 //! Elements with `display: none` are not in the style tree. They take no space and show nothing.
 //!
 //! A real browser does the same steps, but it shares computed styles between elements and
@@ -217,6 +220,7 @@ fn cascade(
         .attr("style")
         .map(css::parse_declarations)
         .unwrap_or_default();
+    let hints = presentational_hints(element, ancestors);
     let mut matched: Vec<(CascadeKey, &Declaration)> = Vec::new();
 
     if element.attr("hidden").is_some() {
@@ -224,7 +228,13 @@ fn cascade(
         matched.push(((false, Origin::UserAgent, (0, 1, 0), 0, 0, 0), &HIDDEN));
     }
 
-    for (sheet_index, (origin, sheet)) in sheets.iter().enumerate() {
+    // Presentational hints act like author rules with specificity 0 that come before all
+    // author stylesheets. So they use stylesheet index 0, and the stylesheets start at 1.
+    for (i, decl) in hints.iter().enumerate() {
+        matched.push(((false, Origin::Author, (0, 0, 0), 0, 0, i), decl));
+    }
+
+    for (sheet_index, (origin, sheet)) in (1..).zip(sheets) {
         for (rule_index, rule) in sheet.rules.iter().enumerate() {
             // If more than one selector of the rule matches, the most specific one counts.
             let best = rule
@@ -266,6 +276,157 @@ fn cascade(
         }
     }
     specified
+}
+
+/// Returns the presentational hints of `element`: the HTML attributes that set style.
+///
+/// Before CSS, HTML had attributes for style: `<td bgcolor="#f60" width="50%" align="center">`.
+/// Browsers still support them, and many old pages (for example Hacker News) use them. We turn
+/// them into CSS text and parse it with the CSS parser.
+///
+/// `ancestors` gives the enclosing `<table>`, because table attributes such as `cellpadding`
+/// style the cells.
+fn presentational_hints(element: &Element, ancestors: &[&Element]) -> Vec<Declaration> {
+    let tag = element.tag.as_str();
+    // An attribute with only spaces counts as missing.
+    let attr = |name: &str| element.attr(name).map(str::trim).filter(|v| !v.is_empty());
+    // The nearest enclosing table. A cell can be inside a nested table.
+    let table = ancestors.iter().rev().find(|e| e.tag == "table");
+    let mut css = String::new();
+
+    // `bgcolor` works on any element that has it: `<body>`, `<table>`, `<tr>`, `<td>`.
+    if let Some(color) = attr("bgcolor") {
+        css += &format!("background-color: {};", legacy_color(color));
+    }
+    // `width` and `height` apply only to the elements that HTML lists for them.
+    if matches!(tag, "table" | "td" | "th" | "img" | "hr" | "col" | "iframe")
+        && let Some(width) = attr("width").and_then(html_length)
+    {
+        css += &format!("width: {width};");
+    }
+    if matches!(tag, "table" | "td" | "th" | "tr" | "img" | "iframe")
+        && let Some(height) = attr("height").and_then(html_length)
+    {
+        css += &format!("height: {height};");
+    }
+    // `align="center"` on a table centers the table box. On other elements it aligns the text.
+    if let Some(align) = attr("align").map(str::to_ascii_lowercase) {
+        if tag == "table" && align == "center" {
+            css += "margin-left: auto; margin-right: auto;";
+        } else if matches!(
+            tag,
+            "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "td" | "th" | "tr" | "caption"
+        ) {
+            css += &format!("text-align: {align};");
+        }
+    }
+    // `<font color>` and `<body text>` set the text color.
+    if tag == "font"
+        && let Some(color) = attr("color")
+    {
+        css += &format!("color: {};", legacy_color(color));
+    }
+    if tag == "body"
+        && let Some(color) = attr("text")
+    {
+        css += &format!("color: {};", legacy_color(color));
+    }
+    // `<table border=N>` draws an outer border N pixels wide.
+    if tag == "table"
+        && let Some(border) = table_border(element)
+        && border > 0
+    {
+        css += &format!("border: {border}px solid gray;");
+    }
+    // Two table attributes style the cells, not the table: `cellpadding` gives each cell its
+    // padding, and a table border gives each cell a 1px border.
+    if matches!(tag, "td" | "th")
+        && let Some(table) = table
+    {
+        if let Some(padding) = table.attr("cellpadding").and_then(html_length) {
+            css += &format!("padding: {padding};");
+        }
+        if table_border(table).is_some_and(|b| b > 0) {
+            css += "border: 1px solid gray;";
+        }
+    }
+    css::parse_declarations(&css)
+}
+
+/// The width of the `border` attribute of a table, in pixels. HTML uses 1 when the value is
+/// empty or is not a number, so `<table border>` has borders.
+///
+/// Returns `None` if the table has no `border` attribute. Only the leading digits count:
+/// `border="2px"` gives 2.
+fn table_border(table: &Element) -> Option<u32> {
+    let value = table.attr("border")?.trim();
+    let digits: String = value.chars().take_while(char::is_ascii_digit).collect();
+    Some(digits.parse().unwrap_or(1))
+}
+
+/// Turns an HTML length attribute into CSS: "50" gives "50px", "50%" stays "50%".
+/// The cascade drops a negative length, as for CSS.
+///
+/// Returns `None` if the value is not a number, for example "auto".
+fn html_length(value: &str) -> Option<String> {
+    let value = value.trim();
+    // HTML lengths have no unit (pixels) or a `%`. Some pages write "50px", so accept it too.
+    let (number, unit) = match value.strip_suffix('%') {
+        Some(percent) => (percent.trim(), "%"),
+        None => (value.trim_end_matches("px"), "px"),
+    };
+    number.parse::<f32>().ok().map(|n| format!("{n}{unit}"))
+}
+
+/// Turns an HTML color attribute (`bgcolor`, `color`, `text`) into a CSS color.
+///
+/// A name, for example `red`, stays the same. For all other values HTML uses the legacy
+/// color rules: `ff6600` and `#f60` work, and also values that are not CSS colors.
+/// For example `f60` gives `#0f0600`, because each of the three parts is one digit.
+///
+/// The HTML specification defines these rules ("rules for parsing a legacy color value"), so
+/// that all browsers show old pages with the same colors.
+///
+/// ```text
+/// "ff6600"  -> "#ff6600"   (no '#' is necessary)
+/// "#12345"  -> "#123450"   (pad to 6 digits: "12", "34", "50")
+/// "f60"     -> "#0f0600"   (three parts of one digit: "f", "6", "0")
+/// ```
+fn legacy_color(value: &str) -> String {
+    let value = value.trim();
+    // Keep a 3-digit CSS hex color and a color name. The CSS parser reads them.
+    let short_hex = value.len() == 4
+        && value.starts_with('#')
+        && value[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if short_hex || value.chars().all(|c| c.is_ascii_alphabetic()) {
+        return value.to_string();
+    }
+    // A character that is not a hex digit counts as '0'. Add zeros to make three equal parts.
+    // The specification uses at most 128 characters. An empty value becomes "000".
+    let mut digits: Vec<char> = value
+        .strip_prefix('#')
+        .unwrap_or(value)
+        .chars()
+        .take(128)
+        .map(|c| if c.is_ascii_hexdigit() { c } else { '0' })
+        .collect();
+    digits.resize(digits.len().max(1).next_multiple_of(3), '0');
+    // The parts are red, green, and blue. Keep the last 8 digits of each part. Then remove the
+    // leading zeros that all parts have, but keep 2 digits. Then keep the first 2 digits.
+    let parts: Vec<&[char]> = digits
+        .chunks(digits.len() / 3)
+        .map(|p| &p[p.len().saturating_sub(8)..])
+        .collect();
+    // `skip` counts the leading positions where all three parts have '0'.
+    let skip = (0..parts[0].len().saturating_sub(2))
+        .take_while(|&i| parts.iter().all(|p| p[i] == '0'))
+        .count();
+    // A part with one digit gets a leading '0': "f" becomes "0f".
+    let hex: String = parts
+        .iter()
+        .map(|p| format!("{:0>2}", p[skip..].iter().take(2).collect::<String>()))
+        .collect();
+    format!("#{}", hex.to_ascii_lowercase())
 }
 
 impl StyledNode {
@@ -552,17 +713,71 @@ mod tests {
         );
     }
 
-    // A negative size is dropped, so the earlier value stays.
+    // Table and cell attributes become styles, and an author rule wins over them.
+    #[test]
+    fn presentational_hints() {
+        with_tree(
+            "<table cellpadding=5 border=1><tr><td id=a bgcolor=ff0000 align=center width=40>x</td>\
+             <td id=b bgcolor=red>y</td></tr></table>",
+            "#b { background-color: blue }",
+            |t| {
+                let a = by_id(t, "a").unwrap();
+                assert_eq!(a.background_color, red()); // "ff0000" without '#' works.
+                assert_eq!(a.width, Length::Px(40.0));
+                assert_eq!(a.padding[0], Length::Px(5.0)); // From the table's cellpadding.
+                assert_eq!(a.border_width[0], 1.0); // A table with border=1 gives cells a border.
+                assert_eq!(a.text_align, computed::TextAlign::Center);
+                // An author rule wins over a presentational hint.
+                let b = by_id(t, "b").unwrap();
+                assert_eq!(b.background_color.b, 255);
+            },
+        );
+    }
+
+    // `<table border>` without a value has a 1px border, and `border=0` has none.
+    #[test]
+    fn table_border_without_a_value_is_one() {
+        with_tree(
+            "<table id=t border><tr><td id=c>x</td></tr></table>",
+            "",
+            |t| {
+                assert_eq!(by_id(t, "t").unwrap().border_width[0], 1.0);
+                assert_eq!(by_id(t, "c").unwrap().border_width[0], 1.0);
+            },
+        );
+        with_tree(
+            "<table id=t border=0><tr><td id=c>x</td></tr></table>",
+            "",
+            |t| {
+                assert_eq!(by_id(t, "c").unwrap().border_width[0], 0.0);
+            },
+        );
+    }
+
+    // The legacy color rules give the same colors as other browsers for old pages.
+    #[test]
+    fn legacy_colors() {
+        assert_eq!(legacy_color("red"), "red");
+        assert_eq!(legacy_color("#f60"), "#f60");
+        assert_eq!(legacy_color("ff6600"), "#ff6600");
+        assert_eq!(legacy_color("#FF6600"), "#ff6600");
+        assert_eq!(legacy_color("f60"), "#0f0600");
+        assert_eq!(legacy_color("#12345"), "#123450");
+    }
+
+    // A negative size is dropped, in CSS and in HTML attributes, so the earlier value stays.
     #[test]
     fn negative_sizes_are_not_valid() {
         with_tree(
-            "<div id=a style='width:-50px; padding-right:-4px; border: -2px solid'>x</div>",
+            "<div id=a style='width:-50px; padding-right:-4px; border: -2px solid'>x</div>\
+             <hr id=b width=-40>",
             "div { width: 10px; padding: 1px; border: 1px solid }",
             |t| {
                 let a = by_id(t, "a").unwrap();
                 assert_eq!(a.width, Length::Px(10.0));
                 assert_eq!(a.padding[1], Length::Px(1.0));
                 assert_eq!(a.border_width[0], 1.0);
+                assert_eq!(by_id(t, "b").unwrap().width, Length::Auto);
             },
         );
     }
