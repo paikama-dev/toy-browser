@@ -121,7 +121,7 @@ pub fn fetch(url: &Url) -> Result<Response, String> {
             .ok_or_else(|| format!("redirect {} has no Location header", response.status))?;
         // The Location value can be relative, for example "/new-page".
         let next = url.join(location)?;
-        println!("{} {} -> {next}", response.status, response.reason);
+        eprintln!("{} {} -> {next}", response.status, response.reason);
         url = next;
     }
     Err(format!("more than {MAX_REDIRECTS} redirects"))

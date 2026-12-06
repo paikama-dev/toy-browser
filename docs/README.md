@@ -21,11 +21,13 @@ flowchart LR
     url["URL"]
     fetch["fetch: HTTP, HTTPS"]
     tok["HTML tokenizer"]
+    tree["tree builder: DOM"]
     canvas["canvas: pixels"]
     window["window"]
     url --> fetch
     fetch -->|HTML text| tok
-    tok -->|text tokens| canvas
+    tok -->|tokens| tree
+    tree -->|visible text| canvas
     canvas -->|frame| window
 ```
 
@@ -167,3 +169,24 @@ The HTML specification defines the tokenizer as a state machine with about 80 st
 (`text_without_tags`), in this order.
 
 **Try:** `cargo run -- https://example.com`
+
+### 08. Build a DOM tree from the tokens
+
+A page is a tree: the `<body>` contains a `<p>`, and the `<p>` contains text.
+The tree builder reads the tokens and makes this tree, the DOM (Document Object Model).
+It keeps a stack of open elements. A start tag pushes an element, and an end tag pops it.
+When the builder pops an element, the element becomes a child of the element below it on the stack.
+Real pages often have errors, and the HTML specification tells how to repair each one.
+The builder adds a missing `<html>`, `<head>`, or `<body>`.
+Void elements, for example `<br>` and `<img>`, have no end tag and no children.
+A new `<p>` or `<li>` closes an open `<p>` or `<li>`.
+The DOM has three kinds of node: elements, text, and comments. The document is the root.
+Before there is CSS, `visible_text` shows a preview of the page text.
+It puts block elements, for example `<p>` and `<li>`, on new lines, and skips `<head>` and `<script>`.
+The window title is now the text of `<title>`.
+Log lines go to stderr, so the `--dump-dom` output on stdout contains only the tree.
+
+**Read:** `src/html/parser.rs` (the stack and the repair rules), `src/html/dom.rs` (`Node`, `title`, and
+`visible_text`), `src/main.rs` (`--dump-dom`), in this order.
+
+**Try:** `cargo run -- --dump-dom https://example.com`

@@ -13,8 +13,8 @@
 //! A token is one unit of HTML syntax: a start tag, an end tag, a run of text, a comment, or a doctype.
 //! The list of tokens is flat. It does not show which element contains which.
 //!
-//! The tokenizer does not know about the tree. It finds the units of syntax only. In this step,
-//! `main.rs` keeps the text tokens and drops the other tokens, so the window shows the page text.
+//! The tokenizer does not know about the tree. The tree builder (`parser.rs`)
+//! uses the tokens to make the tree.
 //!
 //! The HTML specification defines the tokenizer as a state machine with about
 //! 80 states. This version is smaller, but it handles the same main cases:
@@ -64,7 +64,7 @@ pub enum Token {
     Text(String),
     /// `<!-- content -->`. The value is the content between the markers.
     Comment(String),
-    /// The end of the input. It is always the last token.
+    /// The end of the input. The tree builder uses it to add missing elements.
     Eof,
 }
 
@@ -374,7 +374,8 @@ impl Tokenizer {
 /// `char::is_whitespace` also accepts U+00A0 (`&nbsp;`), and that is not HTML whitespace.
 ///
 /// The five characters are space, tab (U+0009), line feed (U+000A), form feed (U+000C), and carriage
-/// return (U+000D). The tokenizer uses this function to find the end of a tag name or an attribute.
+/// return (U+000D). Other stages use this function to find text that is only whitespace, and to
+/// collapse whitespace.
 pub fn is_html_whitespace(c: char) -> bool {
     c.is_ascii_whitespace() // The same five characters.
 }
@@ -531,7 +532,7 @@ mod tests {
         assert_eq!(tokenize("<p id=a id=b>")[0], start("p", &[("id", "a")]));
     }
 
-    // `/>` sets the self-closing flag, for example in `<br/>`.
+    // `/>` sets the self-closing flag. The tree builder uses it for elements such as inline SVG.
     #[test]
     fn self_closing() {
         assert_eq!(

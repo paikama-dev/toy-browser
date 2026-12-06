@@ -10,6 +10,7 @@ The terms that the code comments and the chapters use.
 - **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
 - **Baseline**: the line that the letters of a text line sit on.
+- **Block element**: an element that starts on a new line, for example `<p>`, `<div>`, or `<li>`.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
 - **Certificate**: a signed document that connects a host name to a public key.
 - **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
@@ -21,7 +22,10 @@ The terms that the code comments and the chapters use.
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
 - **Doctype**: the `<!doctype html>` line at the start of a page. It tells the browser that the page uses modern HTML.
+- **Document order**: the order of the start tags in the source. A node comes before its children.
+- **DOM**: the Document Object Model. The tree of nodes that the browser makes from the HTML of a page.
 - **Dot segment**: a path segment "." (this directory) or ".." (the parent directory).
+- **Element**: a node with a tag name and attributes, for example `<p class="x">`. It can contain other nodes.
 - **Event loop**: a loop that waits for an event, handles it, and waits again. Each GUI program has one.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
 - **Fragment**: the part of a URL after '#'. It names a part of the page, and the browser does not send it to the server.
@@ -35,11 +39,14 @@ The terms that the code comments and the chapters use.
 - **HTML**: the Hypertext Markup Language. It marks the parts of a page with tags, for example `<p>Hello</p>`.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
+- **Implied end tag**: an end tag that the author can leave out, for example `</li>` before the next `<li>`.
+- **Insertion mode**: the state of the tree builder. It tells where in the page the builder is, for example "in head".
 - **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
 - **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
+- **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
 - **Percent-encoding**: writing a byte as '%' and two hex digits, for example `%20` for a space.
 - **Physical pixel**: one dot of the display.
@@ -54,17 +61,23 @@ The terms that the code comments and the chapters use.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
 - **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
+- **Stack of open elements**: the elements that the tree builder opened and did not close.
 - **Status code**: the number in the status line. 2xx is success, 3xx is a redirect, 4xx and 5xx are errors.
 - **Status line**: the first line of an HTTP response, for example `HTTP/1.1 200 OK`.
+- **stdout and stderr**: the two output streams of a program. The browser writes dumps to stdout and log lines to stderr.
 - **Tag**: a name in angle brackets. A start tag (`<p>`) opens an element, and an end tag (`</p>`) closes it.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
+- **Text node**: a node that holds a run of text between tags.
 - **Timeout**: a time limit for a network step. A step that takes longer fails with an error.
 - **TLS handshake**: the first messages of a TLS connection. The server sends its certificate, and both sides agree on keys.
 - **TLS**: Transport Layer Security. It encrypts the bytes of a connection and checks the identity of the server.
 - **Token**: one unit of HTML syntax: a start tag, an end tag, a run of text, a comment, or a doctype.
 - **Tokenizer**: the first step of HTML parsing. It changes the characters of a page into a flat list of tokens.
+- **Tree builder**: the second step of HTML parsing. It reads the tokens and makes the DOM tree.
 - **U+FFFD**: the replacement character. It takes the place of bytes that are not valid UTF-8.
 - **URL**: the address of a resource, for example `http://example.com:8080/a.html?q=1`.
 - **User info**: a user name and a password before an '@' in the authority, for example `user:pw@`.
 - **UTF-8**: a text encoding that uses 1 to 4 bytes for each character.
+- **Void element**: an element that has no end tag and no content, for example `<br>`, `<img>`, or `<meta>`.
+- **Whitespace collapsing**: showing each run of spaces, tabs, and line breaks as one space.
 - **Window surface**: the rectangle of pixels that a window shows. The program writes the pixels and presents them.
