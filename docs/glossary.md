@@ -8,6 +8,9 @@ The terms that the code comments and the chapters use.
 - **Ascent**: the distance from the top of a line to its baseline.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
+- **Chunk extension**: text after ';' on a chunk length line. This browser ignores it.
+- **Chunk**: one part of a chunked body.
+- **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
 - **Coverage**: how much of a pixel is inside a glyph, from 0 (empty) to 255 (full ink).
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
@@ -35,5 +38,7 @@ The terms that the code comments and the chapters use.
 - **Status line**: the first line of an HTTP response, for example `HTTP/1.1 200 OK`.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
 - **Timeout**: a time limit for a network step. A step that takes longer fails with an error.
+- **U+FFFD**: the replacement character. It takes the place of bytes that are not valid UTF-8.
 - **URL**: the address of a resource, for example `http://example.com:8080/a.html?q=1`.
+- **UTF-8**: a text encoding that uses 1 to 4 bytes for each character.
 - **Window surface**: the rectangle of pixels that a window shows. The program writes the pixels and presents them.

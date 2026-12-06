@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! Url ──> fetch ──> connect (TCP) ──> send request ──> read response ──> Response
-//!                                                         (status, headers, body)
+//!                                                        (status, headers, bytes)
 //! ```
 //!
 //! TCP. The Transmission Control Protocol gives a reliable stream of bytes between two
@@ -38,12 +38,17 @@
 //! and also use HTTP/2 and HTTP/3. They also send cookies, cache responses, and decode
 //! compressed bodies (gzip, br). This toy does none of that.
 //!
+//! Chunked bodies. With `Transfer-Encoding: chunked`, the server sends the body in
+//! parts. Each part starts with its length in hexadecimal. A part of length 0 ends the
+//! body. The server uses this when it does not know the full length before it starts.
+//!
 //! Timeouts. A server can stop and send nothing. Without a limit, the browser waits for
 //! a very long time. So each read has a timeout.
 //!
 //! File URLs. A `file://` URL has no server. The browser reads the file from the local
 //! disk, and the result looks like an HTTP response with status 200.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -60,8 +65,18 @@ pub struct Response {
     pub reason: String,
     /// Header names are in lowercase, because HTTP header names are not case-sensitive.
     pub headers: HashMap<String, String>,
-    /// The body as text. This version reads all bodies as UTF-8 text.
-    pub body: String,
+    /// The body. Use `text` for a text file.
+    pub bytes: Vec<u8>,
+}
+
+impl Response {
+    /// The body as text. Bytes that are not valid UTF-8 become U+FFFD.
+    ///
+    /// This toy treats all text as UTF-8. Real browsers read the `charset` from the
+    /// `Content-Type` header or a `<meta>` tag, and can decode other encodings.
+    pub fn text(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(&self.bytes)
+    }
 }
 
 /// Loads the resource at `url`. Selects the loader from the scheme.
@@ -80,13 +95,12 @@ pub fn fetch(url: &Url) -> Result<Response, String> {
 /// no headers, so the rest of the browser treats it like an HTTP page.
 /// Returns `Err` if the file does not exist or cannot be read.
 fn fetch_file(url: &Url) -> Result<Response, String> {
-    let body =
-        std::fs::read_to_string(&url.path).map_err(|e| format!("cannot read {}: {e}", url.path))?;
+    let bytes = std::fs::read(&url.path).map_err(|e| format!("cannot read {}: {e}", url.path))?;
     Ok(Response {
         status: 200,
         reason: "OK".to_string(),
         headers: HashMap::new(),
-        body,
+        bytes,
     })
 }
 
@@ -128,21 +142,22 @@ fn fetch_http(url: &Url) -> Result<Response, String> {
         .read_to_end(&mut raw)
         .map_err(|e| format!("cannot read response: {e}"))?;
 
-    // This version treats the full response as text. Bytes that are not valid UTF-8
-    // become U+FFFD, the replacement character.
-    parse_response(&String::from_utf8_lossy(&raw))
+    parse_response(&raw)
 }
 
-/// Splits the raw response text into status, headers, and body.
+/// Splits raw response bytes into status, headers, and body.
+///
+/// We work on bytes, not text. Chunk lengths count bytes, and one character
+/// can use more than one byte in UTF-8.
 ///
 /// Returns `Err` if there is no empty line after the headers, or if the status line
 /// has no number.
-fn parse_response(raw: &str) -> Result<Response, String> {
+fn parse_response(raw: &[u8]) -> Result<Response, String> {
     // The first "\r\n\r\n" is the end of the last header line plus the empty line.
-    // The text before it is the head, and the text after it is the body.
-    let (head, body) = raw
-        .split_once("\r\n\r\n")
-        .ok_or("response has no empty line after the headers")?;
+    // The body starts after these 4 bytes.
+    let split = find(raw, b"\r\n\r\n").ok_or("response has no empty line after the headers")?;
+    let head = String::from_utf8_lossy(&raw[..split]);
+    let body = &raw[split + 4..];
     let mut lines = head.split("\r\n");
 
     // Status line: "HTTP/1.1 200 OK". The reason text can contain spaces.
@@ -166,12 +181,71 @@ fn parse_response(raw: &str) -> Result<Response, String> {
         }
     }
 
+    // The header lists codings in the order that the server used them, for example
+    // "gzip, chunked". Chunked is always the last one.
+    let chunked = headers.get("transfer-encoding").is_some_and(|v| {
+        v.rsplit(',')
+            .next()
+            .is_some_and(|last| last.trim().eq_ignore_ascii_case("chunked"))
+    });
+    // Without chunked coding, "Connection: close" makes the body all bytes up to the
+    // end of the stream. So this toy does not need `Content-Length`.
+    let body = if chunked {
+        decode_chunked(body)?
+    } else {
+        body.to_vec()
+    };
+
     Ok(Response {
         status,
         reason,
         headers,
-        body: body.to_string(),
+        bytes: body,
     })
+}
+
+/// Joins the parts of a chunked body.
+///
+/// ```text
+/// 5\r\n          <- length of the next part, in hexadecimal
+/// Hello\r\n      <- 5 bytes of data
+/// 7;ext=1\r\n    <- a length can have extensions after ';'. We ignore them.
+/// , world\r\n
+/// 0\r\n          <- length 0: no more parts
+/// \r\n
+/// ```
+///
+/// Returns `Err` if a length is not hexadecimal or a part is shorter than its length.
+/// Header lines after the last part ("trailers") are ignored.
+fn decode_chunked(mut data: &[u8]) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    loop {
+        // Read the length line up to its "\r\n".
+        let line_end = find(data, b"\r\n").ok_or("chunk length line has no end")?;
+        let line = String::from_utf8_lossy(&data[..line_end]);
+        let hex = line.split(';').next().unwrap_or("").trim();
+        let length = usize::from_str_radix(hex, 16)
+            .map_err(|_| format!("chunk length is not valid: {hex:?}"))?;
+        data = &data[line_end + 2..];
+        if length == 0 {
+            return Ok(body);
+        }
+        // A very large length must not overflow.
+        // The data must hold `length` bytes plus the "\r\n" after them.
+        if length.checked_add(2).is_none_or(|end| data.len() < end) {
+            return Err("chunk is shorter than its length".to_string());
+        }
+        body.extend_from_slice(&data[..length]);
+        data = &data[length + 2..]; // Skip the data and its "\r\n".
+    }
+}
+
+/// Returns the position of the first `needle` in `haystack`.
+///
+/// `windows` gives each run of `needle.len()` bytes in turn. This is slow for large data,
+/// but the HTTP headers are short.
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 #[cfg(test)]
@@ -182,7 +256,7 @@ mod tests {
     // parse correctly. A "\r\n\r\n" inside the body does not end the body.
     #[test]
     fn parses_status_headers_and_body() {
-        let raw = "HTTP/1.1 404 Not Found\r\n\
+        let raw = b"HTTP/1.1 404 Not Found\r\n\
                    Content-Type: text/html\r\n\
                    X-Test:  value with spaces \r\n\
                    \r\n\
@@ -192,14 +266,54 @@ mod tests {
         assert_eq!(r.reason, "Not Found");
         assert_eq!(r.headers["content-type"], "text/html");
         assert_eq!(r.headers["x-test"], "value with spaces");
-        assert_eq!(r.body, "<h1>Missing</h1>\r\n\r\nmore");
+        assert_eq!(r.text(), "<h1>Missing</h1>\r\n\r\nmore");
     }
 
     // An empty response, a response with no empty line, and a bad status line are errors.
     #[test]
     fn rejects_bad_responses() {
-        assert!(parse_response("").is_err());
-        assert!(parse_response("HTTP/1.1 200 OK\r\n").is_err());
-        assert!(parse_response("garbage\r\n\r\n").is_err());
+        assert!(parse_response(b"").is_err());
+        assert!(parse_response(b"HTTP/1.1 200 OK\r\n").is_err());
+        assert!(parse_response(b"garbage\r\n\r\n").is_err());
+    }
+
+    // A chunked body joins its parts and ignores chunk extensions.
+    #[test]
+    fn decodes_chunked_body() {
+        let raw = b"HTTP/1.1 200 OK\r\n\
+                   Transfer-Encoding: chunked\r\n\
+                   \r\n\
+                   5\r\nHello\r\n\
+                   7;ext=1\r\n, world\r\n\
+                   0\r\n\r\n";
+        assert_eq!(parse_response(raw).unwrap().text(), "Hello, world");
+    }
+
+    // Chunk lengths count bytes, not characters, and are hexadecimal.
+    #[test]
+    fn chunk_length_counts_bytes() {
+        // "é" is 2 bytes in UTF-8, so "café" is 5 bytes. "A" is 0xA = 10 bytes.
+        let data = "5\r\ncafé\r\nA\r\n0123456789\r\n0\r\n\r\n".as_bytes();
+        assert_eq!(decode_chunked(data).unwrap(), "café0123456789".as_bytes());
+    }
+
+    // A bad hex length, a short part, a missing "\r\n", and a length that overflows are
+    // errors, not panics.
+    #[test]
+    fn rejects_bad_chunks() {
+        assert!(decode_chunked(b"zz\r\nabc\r\n0\r\n\r\n").is_err());
+        assert!(decode_chunked(b"10\r\nshort\r\n").is_err());
+        assert!(decode_chunked(b"5\r\nHello").is_err());
+        assert!(decode_chunked(b"ffffffffffffffff\r\nabc").is_err());
+    }
+
+    // The body is chunked when "chunked" is the last coding in the list.
+    #[test]
+    fn chunked_is_the_last_coding() {
+        let raw = b"HTTP/1.1 200 OK\r\n\
+                   Transfer-Encoding: identity, chunked\r\n\
+                   \r\n\
+                   2\r\nok\r\n0\r\n\r\n";
+        assert_eq!(parse_response(raw).unwrap().text(), "ok");
     }
 }

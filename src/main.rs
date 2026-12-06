@@ -74,7 +74,7 @@ fn run() -> Result<(), String> {
     // The app holds the window title (the URL), the text, and the font. `run_app` below
     // hands control to the winit event loop and returns only when the window closes.
     // Until then, winit calls the methods of `app` for each event.
-    let mut app = app::App::new(url.to_string(), response.body, font);
+    let mut app = app::App::new(url.to_string(), response.text().into_owned(), font);
 
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     event_loop.run_app(&mut app).map_err(|e| e.to_string())

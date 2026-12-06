@@ -67,3 +67,21 @@ Real browsers draw with the GPU and shape text with a library such as HarfBuzz.
 redraw, and `wrap`), `src/main.rs` (how the window starts), in this order.
 
 **Try:** `cargo run -- http://example.com`
+
+### 03. Decode chunked response bodies
+
+Many servers do not know the length of a body before they start to send it.
+These servers send the header `Transfer-Encoding: chunked` and send the body in parts.
+Each part starts with a line that gives its length in hexadecimal.
+A part of length 0 ends the body.
+Without decoding, the window shows these length lines in the middle of the page text.
+The lengths count bytes, not characters. One character can use more than one byte in UTF-8.
+So the response parser now works on bytes, and keeps the body as `Vec<u8>`.
+`Response::text` changes the bytes into text when the app needs it.
+Bytes that are not valid UTF-8 become the replacement character U+FFFD.
+Real browsers also decode compressed bodies (gzip, br) and read the `charset` of the page.
+
+**Read:** `src/net.rs` (`parse_response`, `decode_chunked`, and `Response::text`), `src/main.rs` (the
+call to `text`), in this order.
+
+**Try:** `cargo test chunk`
