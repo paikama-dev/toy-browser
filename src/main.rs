@@ -17,7 +17,7 @@
 //!
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks and
 //! linked stylesheets, screenshots to PNG files, style (media queries, matching, presentational
-//! attributes, cascade, inheritance, computed values), layout (block and inline), paint
+//! attributes, cascade, inheritance, computed values), layout (block, inline, and tables), paint
 //! (display list: backgrounds, borders, colored text, underlines, images), interaction
 //! (scrolling, address bar, links, back and forward, scroll to a `#fragment`).
 //!

@@ -257,8 +257,6 @@ impl ApplicationHandler for App {
         match event {
             // The user clicked the close button. Stop the event loop, so `run_app` returns.
             WindowEvent::CloseRequested => event_loop.exit(),
-            // The operating system asks for a new frame: after a redraw request, when the
-            // window first shows, or when a hidden part of the window shows again.
             WindowEvent::RedrawRequested => self.redraw(),
             // A new size or a new scale factor needs a new frame of a different size.
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.changed(),

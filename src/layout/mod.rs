@@ -21,8 +21,8 @@
 //! A real browser does layout in the same way, but it supports many more layout modes:
 //! floats, positioned boxes, flexbox, grid, multi-column text, and writing modes from right
 //! to left or from top to bottom. It also lays out again only the parts of the page that
-//! change. This toy does a full layout each time, and supports block and inline layout
-//! only.
+//! change. This toy does a full layout each time, and supports block, inline, and table
+//! layout only.
 //!
 //! CSS has two main kinds of layout:
 //!
@@ -40,6 +40,9 @@
 //!
 //! Layout puts each run of inline content in an anonymous block box. Then each
 //! block contains only blocks, or only lines.
+//!
+//! - Table layout (`table.rs`). Cells sit side by side in rows, and the cells of one
+//!   column have one width. The table chooses the column widths from the content.
 //!
 //! The box model: each block box has four nested areas.
 //!
@@ -60,8 +63,12 @@
 //! edges on each side.
 //!
 //! Percentages: `width: 50%` is half of the container width. A percentage margin or padding
-//! is also relative to the container width, also for the top and bottom edges. `resolve` in
-//! `block.rs` turns a percentage into pixels.
+//! is also relative to the container width, also for the top and bottom edges. `Ctx::resolve`
+//! turns a percentage into pixels.
+//!
+//! Measuring: table layout must know how wide the content of a cell wants to be before it
+//! can choose the column widths. It lays out the cell in a special mode (`Measure`) to find
+//! out. In this mode, a percentage of the space has no useful value.
 //!
 //! Hit testing: when the user clicks, the browser must find what is under the mouse
 //! pointer. `LayoutBox::link_at` walks the layout tree and returns the link at a point.
@@ -71,14 +78,79 @@
 
 mod block;
 mod inline;
+mod table;
 
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
+use crate::canvas::Fonts;
 use crate::css::Color;
 use crate::images::Image;
+use crate::style::{Length, StyledNode};
 
 pub use block::layout_document;
+
+/// The kind of layout: a real one, or one that table layout uses to measure a cell
+/// (see `table::cell_widths`).
+///
+/// A measuring layout makes a box tree that nobody draws. Table layout reads only the
+/// widths of its lines, and then discards it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Measure {
+    /// A real layout. Its boxes go to paint.
+    No,
+    /// The narrowest the content can be: each word on its own line.
+    MinContent,
+    /// The widest the content wants to be: no line breaks.
+    MaxContent,
+}
+
+/// The state of one layout of the document.
+///
+/// All layout functions get this value, so they share the fonts, the measuring mode, and
+/// the cache.
+struct Ctx<'f> {
+    /// The font faces. Inline layout uses them to measure words.
+    fonts: &'f mut Fonts,
+    /// While table layout measures a cell, the space is not a real width, so a percentage of
+    /// it is not useful: a percentage width counts as `auto`, and a percentage margin or
+    /// padding counts as 0.
+    measure: Measure,
+    /// The (min-content, max-content) width of each table cell that was measured, by the
+    /// address of its style node. Each measurement lays out the cell and all the tables in
+    /// it, so without this cache each level of nested tables doubles the layout time.
+    /// The style tree does not change during one layout, so an address names one node.
+    cell_widths: HashMap<*const StyledNode, (f32, f32)>,
+}
+
+impl Ctx<'_> {
+    /// Turns a margin or padding into pixels. A percentage is relative to `cw`, the
+    /// container width. `auto` is 0.
+    ///
+    /// Example: with `cw` = 600, `Percent(10.0)` gives 60 and `Px(8.0)` gives 8.
+    /// The caller handles `auto` margins that center a box before it calls this.
+    fn resolve(&self, length: Length, cw: f32) -> f32 {
+        match length {
+            Length::Auto => 0.0,
+            Length::Px(px) => px,
+            // The measuring space is not a real width (see `Ctx::measure`).
+            Length::Percent(_) if self.measure != Measure::No => 0.0,
+            Length::Percent(p) => cw * p / 100.0,
+        }
+    }
+
+    /// A `width` or `max-width` value. While measuring, a percentage counts as `auto`.
+    ///
+    /// Example: a cell holds `<div style="width: 50%">`. While table layout measures the
+    /// cell, the `div` is as wide as its content. In the real layout, it is half the cell.
+    fn size(&self, length: Length) -> Length {
+        match length {
+            Length::Percent(_) if self.measure != Measure::No => Length::Auto,
+            l => l,
+        }
+    }
+}
 
 /// A rectangle in CSS pixels. `(x, y)` is the top-left corner.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

@@ -15,7 +15,7 @@
 /* Elements that start on a new line and use the full width of their container. */
 html, body, div, p, h1, h2, h3, h4, h5, h6, ul, ol, li, dl, dt, dd, pre,
 blockquote, header, footer, nav, main, section, article, aside, form, figure,
-figcaption, hr, table, tr, address, fieldset, details, summary, center, legend {
+figcaption, hr, address, fieldset, details, summary, center, legend, caption {
   display: block;
 }
 
@@ -58,3 +58,19 @@ u, ins { text-decoration: underline; }
 pre { white-space: pre; }
 center { text-align: center; }
 hr { border: 1px solid gray; margin: 0.5em 0; }
+
+/* Table elements get table display values, so layout arranges them in rows and columns. */
+table { display: table; }
+thead, tbody, tfoot { display: table-row-group; }
+tr { display: table-row; }
+td, th { display: table-cell; padding: 1px; }
+th { font-weight: bold; text-align: center; }
+caption { text-align: center; }
+
+/*
+ * Old pages put tables in <center>. Browsers center the table itself, and (in "quirks mode",
+ * for pages without <!doctype html>) the text in the table does not inherit the centering.
+ * We use these rules on all pages.
+ */
+center > table { margin-left: auto; margin-right: auto; }
+table { text-align: left; }

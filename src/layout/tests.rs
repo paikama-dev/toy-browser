@@ -216,3 +216,129 @@ fn words_share_one_baseline() {
     assert!(doc.dump().contains("BIG"));
     assert!(f[1].y < f[0].y);
 }
+
+/// Returns the boxes of all cells (`td` and `th`), row by row.
+fn cells(b: &LayoutBox) -> Vec<&LayoutBox> {
+    let mut out = Vec::new();
+    if matches!(&b.kind, BoxKind::Block(t) if t == "td" || t == "th") {
+        out.push(b);
+    }
+    for child in &b.children {
+        out.extend(cells(child));
+    }
+    out
+}
+
+// The cells of a column share one x and one width. An auto table shrinks to fit its content.
+#[test]
+fn table_columns_line_up_and_rows_stack() {
+    let html = "<table><tr><td>a</td><td>a long text cell</td></tr>\
+                <tr><td>bbbbbb</td><td>c</td></tr></table>";
+    let doc = layout(html, "body { margin: 0 }", 800.0);
+    let c = cells(&doc);
+    assert_eq!(c.len(), 4);
+    let x = |b: &LayoutBox| b.border_box().x;
+    let w = |b: &LayoutBox| b.border_box().width;
+    // The cells of one column have one x and one width.
+    assert_eq!((x(c[0]), w(c[0])), (x(c[2]), w(c[2])));
+    assert_eq!((x(c[1]), w(c[1])), (x(c[3]), w(c[3])));
+    // Column 1 is as wide as "bbbbbb", the widest content in it, and column 2 comes after it.
+    assert!(w(c[0]) > w(c[3]) / 4.0);
+    assert_eq!(x(c[1]), x(c[0]) + w(c[0]) + 2.0);
+    // Row 2 starts below row 1, after the 2px spacing.
+    let row1_bottom = c[0].border_box().y + c[0].border_box().height;
+    assert_eq!(c[2].border_box().y, row1_bottom + 2.0);
+    // An auto-width table is as narrow as its content, not as wide as the page.
+    let table = find(&doc, "table").unwrap();
+    assert!(table.content.width < 400.0, "{}", table.content.width);
+}
+
+// A cell `height` is a least height: taller content makes the cell taller.
+#[test]
+fn cell_height_is_the_least_height() {
+    let html =
+        "<table><tr><td height=10>one<br>two<br>three</td></tr><tr><td>next</td></tr></table>";
+    let doc = layout(html, "", 800.0);
+    let c = cells(&doc);
+    let bottom = c[0].border_box().y + c[0].border_box().height;
+    assert!(c[0].content.height > 40.0, "{}", c[0].content.height);
+    assert!(c[1].border_box().y >= bottom);
+}
+
+// While a cell is measured, percentages count as auto or 0, so the column stays narrow.
+#[test]
+fn percent_sizes_in_a_cell_do_not_take_the_table() {
+    let html = "<table width=600><tr><td><div style='width:5%; padding:0 5%'>x</div></td>\
+                <td>long text here and more words</td></tr></table>";
+    let doc = layout(html, "", 800.0);
+    let c = cells(&doc);
+    assert!(
+        c[0].border_box().width < 100.0,
+        "{}",
+        c[0].border_box().width
+    );
+    assert_eq!(lines(c[1]).len(), 1);
+}
+
+// The cell width cache makes nested tables take linear time in their depth, not exponential time.
+#[test]
+fn nested_tables_lay_out_fast() {
+    // Each level used to double the layout time: 20 levels took minutes.
+    let depth = 20;
+    let html = "<table><tr><td>".repeat(depth) + "word" + &"</td></tr></table>".repeat(depth);
+    let start = std::time::Instant::now();
+    let doc = layout(&html, "", 800.0);
+    assert_eq!(cells(&doc).len(), depth);
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+// A percentage table width fills the container. Long cell text wraps when the columns do not fit.
+#[test]
+fn table_width_and_wrapping() {
+    // width=100% (a presentational hint) makes the table fill its container.
+    let doc = layout(
+        "<table width=100%><tr><td>a</td><td>b</td></tr></table>",
+        "body { margin: 0 }",
+        600.0,
+    );
+    assert_eq!(find(&doc, "table").unwrap().content.width, 600.0);
+
+    // Text that does not fit wraps in its cell, and the cells share the row height.
+    let long = "word ".repeat(60);
+    let html = format!("<table><tr><td>{long}</td><td>x</td></tr></table>");
+    let doc = layout(&html, "body { margin: 0 }", 300.0);
+    let table = find(&doc, "table").unwrap();
+    assert!(table.content.width <= 300.0);
+    let c = cells(&doc);
+    assert!(c[0].border_box().height > 100.0);
+    assert_eq!(c[0].border_box().height, c[1].border_box().height);
+}
+
+// Layout finds rows in a row group. `cellspacing=0` removes spacing, and `align=center` centers.
+#[test]
+fn rows_in_tbody_and_centered_table() {
+    let html = "<table align=center cellspacing=0><tbody><tr><td>a</td></tr></tbody></table>";
+    let doc = layout(html, "body { margin: 0 }", 800.0);
+    let table = find(&doc, "table").unwrap();
+    let c = cells(&doc);
+    assert_eq!(c.len(), 1);
+    // cellspacing=0: the cell starts at the table edge. align=center: equal space on both sides.
+    assert_eq!(c[0].border_box().x, table.content.x);
+    let left = table.content.x;
+    let right = 800.0 - (table.content.x + table.content.width);
+    assert!((left - right).abs() < 0.01);
+}
+
+// A `colspan=2` cell covers two columns and the spacing between them. The next cell moves right.
+#[test]
+fn colspan_covers_columns() {
+    let html = "<table cellspacing=0><tr><td>aaaa</td><td>bbbb</td><td>cccc</td></tr>\
+                <tr><td colspan=2>x</td><td>y</td></tr></table>";
+    let doc = layout(html, "body { margin: 0 }", 800.0);
+    let c = cells(&doc);
+    let right = |b: &LayoutBox| b.border_box().x + b.border_box().width;
+    // The colspan=2 cell ends where column 2 ends, and "y" is in column 3.
+    assert_eq!(c[3].border_box().x, c[0].border_box().x);
+    assert_eq!(right(c[3]), right(c[1]));
+    assert_eq!(c[4].border_box().x, c[2].border_box().x);
+}

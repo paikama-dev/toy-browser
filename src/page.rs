@@ -110,7 +110,6 @@ impl Page {
         if fetch {
             load_images(&mut styled, &url);
         }
-        // The window title is the text of `<title>`. A page without a title shows its URL.
         let title = document.title().unwrap_or_else(|| url.to_string());
         Page {
             url,
@@ -399,5 +398,16 @@ mod tests {
         assert_eq!(text, vec!["No picture"]);
         assert_eq!(images.len(), 1);
         assert_eq!(images[0].link.as_deref(), Some("next.html"));
+    }
+
+    // A `width=100%` image in a cell does not make its column take the full table width.
+    #[test]
+    fn percent_image_in_cell_does_not_take_the_table() {
+        let html = "<table width=600><tr><td><img src=pic.png width=100% height=1></td>\
+                    <td>long text here and more words</td></tr></table>";
+        let (images, text) = image_layout("cellimg", html);
+        // The text column gets its max-content width, so the text stays in one line.
+        assert_eq!(text, vec!["long text here and more words"]);
+        assert!(images[0].rect.width < 300.0);
     }
 }

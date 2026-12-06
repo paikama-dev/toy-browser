@@ -530,3 +530,22 @@ Tables still lay out as blocks in this step, so the cells stack from top to bott
 `cascade`), `src/layout/inline.rs` (`image_size`), in this order.
 
 **Try:** `cargo run -- --dump-style https://news.ycombinator.com`
+
+### 26. Lay out tables
+
+A table puts cells side by side in rows, and all cells of one column get one width. Old pages also use tables to arrange the full page.
+The user-agent stylesheet now gives `<table>`, `<tr>`, and `<td>` the display values `table`, `table-row`, and `table-cell`.
+Block layout sends a box with `display: table` to `table.rs`. `<thead>`, `<tbody>`, and `<tfoot>` only hold rows.
+The hard part is the column widths. The browser must know how wide the content of each cell wants to be before it can choose them.
+For each cell it measures two widths. The min-content width is the widest word or image. The max-content width is the content with no line breaks.
+To measure, layout lays out the cell in a special mode (`Measure`). In this mode, a percentage width counts as `auto`, and a percentage margin or padding as 0.
+Each column gets the largest widths of its cells. If the max-content widths fit, the columns get them. If not, each column gets its min-content width and a part of the space that is left.
+A table with `width: auto` is only as wide as its content needs. This is shrink-to-fit, and it is different from a block.
+Each row is as high as its highest cell, so the backgrounds of a row line up. `colspan` lets a cell cover more than one column.
+All layout functions now get a `Ctx` with the fonts, the measuring mode, and a cache of cell widths.
+Without the cache, each level of nested tables doubles the layout work. `new_box` makes the box for blocks, tables, and cells.
+
+**Read:** `src/layout/table.rs` (`layout_table`, `cell_widths`, and `column_widths`), `src/layout/mod.rs` (`Ctx` and
+`Measure`), `src/layout/block.rs` (`new_box` and `layout_cell`), `src/style/ua.css` (the table rules), in this order.
+
+**Try:** `cargo run -- --screenshot hn.png https://news.ycombinator.com`

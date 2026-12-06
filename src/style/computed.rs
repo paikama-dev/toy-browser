@@ -50,6 +50,12 @@ pub enum Display {
     Inline,
     /// Not shown, and takes no space: `<head>`, `<script>`.
     None,
+    /// A table: rows of cells, in columns (`<table>`).
+    Table,
+    /// A row of a table (`<tr>`).
+    TableRow,
+    /// A cell of a table row (`<td>`, `<th>`).
+    TableCell,
 }
 
 /// A length that layout must finish. A percentage depends on the width of the
@@ -406,12 +412,17 @@ pub fn compute(specified: &Specified, parent: &ComputedStyle) -> ComputedStyle {
             "display" => {
                 if let Value::Keyword(k) = value {
                     // Map each `display` keyword to the nearest layout that we support.
-                    // Flex and grid containers, tables, and table rows lay out as blocks.
+                    // Flex and grid containers lay out as blocks, and row groups as blocks.
                     // An unknown keyword, for example `inline-block`, lays out as inline.
                     style.display = match k.as_str() {
                         "none" => Display::None,
-                        "block" | "list-item" | "flex" | "grid" | "table" | "table-row"
-                        | "flow-root" => Display::Block,
+                        "block" | "list-item" | "flex" | "grid" | "flow-root" | "table-caption"
+                        | "table-row-group" | "table-header-group" | "table-footer-group" => {
+                            Display::Block
+                        }
+                        "table" | "inline-table" => Display::Table,
+                        "table-row" => Display::TableRow,
+                        "table-cell" => Display::TableCell,
                         _ => Display::Inline,
                     };
                 }

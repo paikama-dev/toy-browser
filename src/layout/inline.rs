@@ -50,7 +50,7 @@
 
 use std::rc::Rc;
 
-use super::{BoxKind, FontStyle, Fragment, ImageFragment, LayoutBox, Line, Rect};
+use super::{BoxKind, Ctx, FontStyle, Fragment, ImageFragment, LayoutBox, Line, Measure, Rect};
 use crate::canvas::Fonts;
 use crate::html::{Element, NodeKind, is_html_whitespace};
 use crate::images::Image;
@@ -66,10 +66,11 @@ pub fn layout_inline(
     x: f32,
     y: f32,
     width: f32,
-    fonts: &mut Fonts,
+    ctx: &mut Ctx,
 ) -> Option<LayoutBox> {
     let mut builder = LineBuilder {
-        fonts,
+        fonts: ctx.fonts,
+        measure: ctx.measure,
         x,
         width,
         align,
@@ -121,6 +122,8 @@ struct Word {
 struct LineBuilder<'f> {
     /// The font faces, to measure words and read ascent and descent.
     fonts: &'f mut Fonts,
+    /// Table layout measures a cell (see `Ctx::measure`).
+    measure: Measure,
     /// The left edge of the lines, in page coordinates.
     x: f32,
     /// The width of the lines. A word that ends past this width goes to the next line.
@@ -222,7 +225,7 @@ impl LineBuilder<'_> {
             }
             return;
         };
-        let (width, height) = image_size(&node.style, image, self.width);
+        let (width, height) = image_size(&node.style, image, self.width, self.measure);
         // The space before the image has the width of a space in the image's font.
         let font = font_style(&node.style);
         let mut space = if self.pending_space && !self.line_is_empty() {
@@ -273,7 +276,8 @@ impl LineBuilder<'_> {
         };
 
         // Word wrapping. A word on an empty line stays, also if it is too wide: a new line
-        // would not make more space.
+        // would not make more space. So a min-content layout (width 0) puts one word on
+        // each line.
         if wrap && !line_is_empty && self.cursor + space + width > self.width {
             self.finish_line(None);
             space = 0.0; // A space at the start of a line is not shown.
@@ -414,11 +418,21 @@ impl LineBuilder<'_> {
 /// Example: a 400x200 image with `width: 100px` is 100x50. With `max-width: 100%` in a
 /// container 300px wide, it is 300x150.
 ///
-/// `container` is the line width, for percentages.
-fn image_size(style: &ComputedStyle, image: &Image, container: f32) -> (f32, f32) {
+/// `container` is the line width, for percentages. `measure` tells if table layout measures
+/// a cell.
+fn image_size(
+    style: &ComputedStyle,
+    image: &Image,
+    container: f32,
+    measure: Measure,
+) -> (f32, f32) {
     // Turns a CSS `width` or `max-width` into pixels. `None` means "no value".
     let css_width = |l: Length| match l {
         Length::Px(v) => Some(v),
+        // While table layout measures a cell, a percentage width can shrink to 0, and at
+        // most wants the natural width.
+        Length::Percent(_) if measure == Measure::MinContent => Some(0.0),
+        Length::Percent(_) if measure == Measure::MaxContent => None,
         Length::Percent(p) => Some(container * p / 100.0),
         Length::Auto => None,
     };

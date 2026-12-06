@@ -470,6 +470,9 @@ fn summary(s: &ComputedStyle) -> String {
         Display::Block => "block",
         Display::Inline => "inline",
         Display::None => "none",
+        Display::Table => "table",
+        Display::TableRow => "table-row",
+        Display::TableCell => "table-cell",
     };
     let mut parts = vec![format!("display: {display}")];
     if s.font_size != initial.font_size {

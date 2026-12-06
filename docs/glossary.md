@@ -16,6 +16,7 @@ The terms that the code comments and the chapters use.
 - **Author stylesheet**: the CSS of the page, for example the content of its `<style>` elements.
 - **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
 - **Auto margin**: a margin with the value `auto`. Two auto margins share the free space and put a box in the center.
+- **Auto table layout**: the browser algorithm that chooses the column widths from the content of the cells.
 - **Back and forward**: moving to the previous or the next history entry.
 - **Back/forward cache**: a store of full pages in memory, so back and forward do not load the page again. This toy has none.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
@@ -31,6 +32,7 @@ The terms that the code comments and the chapters use.
 - **Cascade order**: the sort order of declarations: importance, origin, specificity, then source order.
 - **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
 - **cellpadding**: an attribute of `<table>` that gives the padding of each cell of the table.
+- **cellspacing**: an attribute of `<table>` that gives the space around each cell. The default is 2px.
 - **Certificate**: a signed document that connects a host name to a public key.
 - **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
 - **Character reference**: a way to write a character in HTML text, for example `&amp;` for "&" or `&#60;` for "<".
@@ -39,6 +41,7 @@ The terms that the code comments and the chapters use.
 - **Chunk**: one part of a chunked body.
 - **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
 - **Clipping**: not drawing the parts of a shape that are outside the canvas.
+- **colspan**: an attribute of a cell that lets it cover more than one column.
 - **Combinator**: the link between two compound selectors. A space means "inside", and `>` means "direct child".
 - **Compound selector**: the conditions on one element, for example `p.intro` (tag `p` and class `intro`).
 - **Computed value**: the value of a property after the browser computes it, for example `32px` for `2em`.
@@ -108,11 +111,14 @@ The terms that the code comments and the chapters use.
 - **Lossy compression**: compression that drops detail that the eye does not see well, for example JPEG. The decoded pixels are not the same as the original pixels.
 - **Margin collapsing**: two adjacent vertical margins overlap. The gap is the larger margin, not the sum of both.
 - **Margin**: the clear space outside the border, between a box and its neighbors.
+- **Max-content width**: the width that the content wants: all content in one line, with no line breaks.
+- **Measuring layout**: a layout that finds the min-content or max-content width of a cell. Nobody draws its boxes.
 - **media attribute**: the attribute of `<link>` and `<style>` that names the devices for a stylesheet, for example `screen` or `print`.
 - **Media feature**: a test of one property of the device in a media query, for example `(min-width: 48em)` or `(orientation: landscape)`.
 - **Media query**: a condition on the device, for example `screen and (max-width: 600px)`. A stylesheet applies only when its query matches.
 - **Media query list**: media queries separated by commas. The list matches if one query matches.
 - **Media type**: the kind of device in a media query: `screen`, `print`, or `all`.
+- **Min-content width**: the narrowest width that the content can have: each word or image on its own line.
 - **Modifier key**: a key that changes the meaning of other keys: Cmd, Shift, Option, or Control.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Opacity**: how much a color covers the pixels below it, from 0 (invisible) to 255 (full cover).
@@ -145,6 +151,7 @@ The terms that the code comments and the chapters use.
 - **Replaced element**: an element whose content comes from outside the document, for example `<img>`. Layout treats it as one box of a known size.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
 - **RGBA**: a pixel format with four channels: red, green, blue, and alpha, each from 0 to 255.
+- **Row group**: an element that holds table rows: `<thead>`, `<tbody>`, or `<tfoot>`.
 - **Rule**: selectors and a block of declarations, for example `h1 { color: red }`.
 - **Same document**: two URLs that differ only in their fragments. They point to one page.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
@@ -156,6 +163,7 @@ The terms that the code comments and the chapters use.
 - **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
 - **Session history**: the list of URLs that the user visited in one window, with an index to the current entry.
 - **Shorthand property**: a property that sets several longhand properties, for example `margin` or `border`.
+- **Shrink-to-fit**: a width that is only as large as the content needs, but not larger than the container. A table with `width: auto` uses it.
 - **Source order**: the position of a declaration in the CSS. For equal keys, the later declaration wins.
 - **Specificity**: three numbers (ids, classes, tags) that measure how exact a selector is. `#main` is (1,0,0).
 - **Specified value**: the value of a property after the cascade, before the browser computes it.
@@ -166,6 +174,8 @@ The terms that the code comments and the chapters use.
 - **Style**: the stage that finds the value of each CSS property for each node of the DOM.
 - **Style tree**: the tree of nodes with their computed styles. Nodes with `display: none` are not in it.
 - **Stylesheet**: a list of CSS rules, for example the content of a `<style>` element.
+- **Table cell**: a box in a table row, from `<td>` or `<th>`. It has `display: table-cell`.
+- **Table layout**: the layout mode that puts cells side by side in rows and gives all cells of one column one width.
 - **Tag**: a name in angle brackets. A start tag (`<p>`) opens an element, and an end tag (`</p>`) closes it.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
 - **Text fragment**: a run of text with one font at one position in a line. The code calls it `Fragment`.
