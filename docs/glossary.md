@@ -13,6 +13,8 @@ The terms that the code comments and the chapters use.
 - **Author stylesheet**: the CSS of the page, for example the content of its `<style>` elements.
 - **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
 - **Auto margin**: a margin with the value `auto`. Two auto margins share the free space and put a box in the center.
+- **Back and forward**: moving to the previous or the next history entry.
+- **Back/forward cache**: a store of full pages in memory, so back and forward do not load the page again. This toy has none.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Block element**: an element that starts on a new line, for example `<p>`, `<div>`, or `<li>`.
@@ -65,6 +67,7 @@ The terms that the code comments and the chapters use.
 - **Glyph**: the picture of one character in a font.
 - **Header**: one `Name: value` line in a request or a response. Header names are not case-sensitive.
 - **hidden attribute**: an HTML attribute that hides an element. It acts like a user-agent rule `display: none`.
+- **History entry**: one item of the session history. In this browser, an entry holds only a URL.
 - **Hit testing**: finding the object under a point, for example under the mouse pointer.
 - **Host header**: the request header that names the host (and a port that is not the default). One server can serve many sites.
 - **Host**: the name or the IP address of the server, for example `example.com`.
@@ -129,6 +132,7 @@ The terms that the code comments and the chapters use.
 - **Scrolling**: moving the page up or down in the window, so that another part of it shows.
 - **Selector matching**: the test that tells if a selector applies to an element.
 - **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
+- **Session history**: the list of URLs that the user visited in one window, with an index to the current entry.
 - **Shorthand property**: a property that sets several longhand properties, for example `margin` or `border`.
 - **Source order**: the position of a declaration in the CSS. For equal keys, the later declaration wins.
 - **Specificity**: three numbers (ids, classes, tags) that measure how exact a selector is. `#main` is (1,0,0).

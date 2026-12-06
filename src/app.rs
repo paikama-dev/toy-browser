@@ -40,7 +40,7 @@
 //!
 //! Keys:
 //! - Cmd+L: edit the address. Enter: load it. Escape: stop editing.
-//! - Cmd+R: reload.
+//! - Cmd+[ and Cmd+]: back and forward. Cmd+R: reload.
 //! - Arrow up and down, Page Up and Page Down, Space, Home, End: scroll.
 
 use std::num::NonZeroU32;
@@ -79,7 +79,7 @@ struct WindowState {
 /// The application: the browser plus the window state. `winit` calls its
 /// `ApplicationHandler` methods for each event.
 pub struct App {
-    /// The browser: pages, address bar, and rendering.
+    /// The browser: pages, history, address bar, and rendering.
     browser: Browser,
     /// `None` before `resumed` creates the window.
     state: Option<WindowState>,
@@ -182,6 +182,8 @@ impl App {
         if self.modifiers.super_key() {
             match key {
                 Key::Character("l") => browser.address.focus(),
+                Key::Character("[") => browser.back(),
+                Key::Character("]") => browser.forward(),
                 Key::Character("r") => browser.reload(),
                 _ => return,
             }

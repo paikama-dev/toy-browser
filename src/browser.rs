@@ -1,34 +1,35 @@
-//! The browser: the current page, the scroll position, and the address bar.
+//! The browser: the current page, the history, the scroll position, and the address bar.
 //!
 //! ```text
 //! mouse and keys (app.rs) --> Browser --> Page (DOM, style, layout)
-//!                                     --> AddressBar, scroll
+//!                                     --> History, AddressBar, scroll
 //!                             Browser::render --> Canvas (page, then chrome on top)
 //! ```
 //!
 //! The browser is the "shell" around the page. A page holds one document. The shell holds
-//! what stays when the document changes: the address bar and the window size.
+//! what stays when the document changes: the history, the address bar, and the window size.
 //!
 //! This module has no window code. The window (`app.rs`) turns mouse and keyboard
-//! events into calls such as `click`, `scroll_by`, and `reload`. Then `--screenshot`
+//! events into calls such as `click`, `scroll_by`, and `back`. Then `--screenshot`
 //! and the tests can use the browser without a window.
 //!
 //! Loading a page blocks: the window does not respond until the page is ready.
 //! Real browsers load pages on other threads, and show the page while it loads.
 //!
-//! Navigation: a link click or the address bar loads a new page. Reload loads the page at
-//! the current URL again.
+//! Navigation: a link click or the address bar loads a new page and adds a history entry.
+//! Back, forward, and reload load a page in the current entry, so the history does not grow.
 //!
 //! Scrolling: the page is taller than the window, so the window shows one part of it. That
 //! visible part is the "viewport". The scroll value is the page y that shows at the top of
 //! the viewport.
 //!
 //! Error pages: if a page does not load, the browser shows a page with the error message,
-//! so the user always sees a page.
+//! so the user always sees a page and can go back.
 
 use crate::canvas::{Canvas, Fonts};
 use crate::chrome::{self, AddressBar, ChromeState, Hit};
 use crate::css::Stylesheet;
+use crate::history::History;
 use crate::page::Page;
 use crate::paint;
 use crate::style;
@@ -37,9 +38,9 @@ use crate::url::Url;
 /// What is under the mouse pointer. The window uses it to choose the pointer shape.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hover {
-    /// No link and not the address field: the arrow pointer.
+    /// No control and no link: the arrow pointer.
     Nothing,
-    /// A link: a hand pointer.
+    /// A link or a button: a hand pointer.
     Clickable,
     /// The address bar: a text pointer.
     Text,
@@ -53,6 +54,8 @@ pub struct Browser {
     user_agent: Stylesheet,
     /// The page that the window shows now.
     page: Page,
+    /// The visited URLs, for back and forward.
+    history: History,
     /// The address field in the chrome. The window sends typed keys to it.
     pub address: AddressBar,
     /// How far the page is scrolled, in CSS pixels from its top.
@@ -78,12 +81,15 @@ impl Browser {
             fonts,
             user_agent,
             page,
+            history: History::default(),
             address: AddressBar::default(),
             scroll: 0.0,
             max_scroll: f32::MAX,
             viewport: (0.0, 0.0),
             canvas: Canvas::new(0, 0),
         };
+        // The first history entry is the final URL, after redirects.
+        browser.history.visit(browser.page.url.clone());
         browser.shown();
         browser
     }
@@ -93,10 +99,21 @@ impl Browser {
         &self.page.title
     }
 
-    /// Loads `url` and shows the new page from its top.
+    /// Loads `url` as a new history entry.
+    ///
+    /// Add the entry first, then load. `show` then replaces the entry URL with the URL
+    /// after redirects.
     pub fn navigate(&mut self, url: &Url) {
+        self.history.visit(url.clone());
+        self.show(url);
+    }
+
+    /// Loads `url` in the current history entry. Back, forward, and reload use this.
+    fn show(&mut self, url: &Url) {
         // The new page replaces the old one. The old DOM, style tree, and layout are freed.
         self.page = load(url, &self.user_agent);
+        // After redirects, the page URL can be different from the requested URL.
+        self.history.replace_current(self.page.url.clone());
         self.shown();
     }
 
@@ -109,10 +126,24 @@ impl Browser {
         self.address.show(&self.page.url.to_string());
     }
 
-    /// Loads the current page again from the network.
+    /// Goes to the previous history entry, if there is one (the back button).
+    pub fn back(&mut self) {
+        if let Some(url) = self.history.back() {
+            self.show(&url);
+        }
+    }
+
+    /// Goes to the next history entry, if there is one (the forward button).
+    pub fn forward(&mut self) {
+        if let Some(url) = self.history.forward() {
+            self.show(&url);
+        }
+    }
+
+    /// Loads the current page again from the network. The history does not change.
     pub fn reload(&mut self) {
         let url = self.page.url.clone();
-        self.navigate(&url);
+        self.show(&url);
     }
 
     /// Loads the URL in the address bar (the Enter key).
@@ -154,6 +185,8 @@ impl Browser {
     /// finds the link under it.
     pub fn click(&mut self, x: f32, y: f32) {
         match chrome::hit(x, y, self.viewport.0) {
+            Hit::Back => self.back(),
+            Hit::Forward => self.forward(),
             Hit::Address => self.address.focus(),
             Hit::Bar => {}
             Hit::Page => {
@@ -178,6 +211,7 @@ impl Browser {
     /// The window calls this on each mouse move. The cached layout keeps it fast.
     pub fn hover(&mut self, x: f32, y: f32) -> Hover {
         match chrome::hit(x, y, self.viewport.0) {
+            Hit::Back | Hit::Forward => Hover::Clickable,
             Hit::Address => Hover::Text,
             Hit::Bar => Hover::Nothing,
             Hit::Page if self.link_at(x, y).is_some() => Hover::Clickable,
@@ -227,6 +261,8 @@ impl Browser {
         );
         let state = ChromeState {
             address: &self.address,
+            can_go_back: self.history.can_go_back(),
+            can_go_forward: self.history.can_go_forward(),
         };
         chrome::draw(canvas, &mut self.fonts, scale, viewport_width, &state);
         canvas
@@ -235,7 +271,7 @@ impl Browser {
 
 /// Loads a page. If it fails, returns a page that shows the error.
 ///
-/// The error page keeps `url`, so the address bar shows the URL that failed.
+/// The error page keeps `url`, so the address bar and the history show the URL that failed.
 fn load(url: &Url, user_agent: &Stylesheet) -> Page {
     Page::load(url, user_agent).unwrap_or_else(|e| Page::error(url.clone(), &e, user_agent))
 }
@@ -254,9 +290,10 @@ mod tests {
         (Browser::new(Fonts::load().unwrap(), &url), dir)
     }
 
-    // A click on a link loads the new page. This checks hit testing and navigation together.
+    // A click on a link loads the new page, and the back button and `forward` move through
+    // the history. This checks hit testing, navigation, and history together.
     #[test]
-    fn click_link() {
+    fn click_link_then_back_and_forward() {
         let (mut b, dir) = browser_for(
             "first.html",
             "<title>First</title><body style='margin:0'><a href='second.html'>go</a>",
@@ -270,6 +307,10 @@ mod tests {
         assert_eq!(b.title(), "Second");
         assert!(b.address.text.ends_with("second.html"));
 
+        b.click(10.0, 10.0); // The back button.
+        assert_eq!(b.title(), "First");
+        b.forward();
+        assert_eq!(b.title(), "Second");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

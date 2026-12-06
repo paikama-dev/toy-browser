@@ -1,9 +1,9 @@
-//! The browser "chrome": the bar above the page, with the address bar. ("Chrome" is the
-//! general name for the user interface around web content.)
+//! The browser "chrome": the bar above the page, with back and forward buttons and the
+//! address bar. ("Chrome" is the general name for the user interface around web content.)
 //!
 //! ```text
 //! ┌──────────────────────────────────────────────────────────┐
-//! │ [ https://example.com/                                 ] │  <- HEIGHT
+//! │ [<] [>]  [ https://example.com/                        ] │  <- HEIGHT
 //! ├──────────────────────────────────────────────────────────┤
 //! │ page                                                     │
 //! ```
@@ -30,7 +30,7 @@ use crate::layout::Rect;
 
 /// The height of the bar. The page starts below it.
 pub const HEIGHT: f32 = 40.0;
-/// The font size of the address text.
+/// The font size of the button labels and the address text.
 const FONT_SIZE: f32 = 14.0;
 
 // Colors in the canvas format 0x00RRGGBB.
@@ -38,8 +38,10 @@ const FONT_SIZE: f32 = 14.0;
 const BAR_COLOR: u32 = 0x00E8_E8E8;
 /// The line below the bar, and the border of the address field without focus.
 const LINE_COLOR: u32 = 0x00C0_C0C0;
-/// The address text and the caret.
+/// The address text, the caret, and an enabled button label.
 const TEXT_COLOR: u32 = 0x0020_2020;
+/// The label of a button with nowhere to go.
+const DISABLED_COLOR: u32 = 0x00A0_A0A0;
 /// The border of the address field with focus (blue).
 const FOCUS_COLOR: u32 = 0x003B_82F6;
 /// The background of selected text (light blue).
@@ -118,6 +120,10 @@ impl AddressBar {
 /// The part of the chrome at a point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hit {
+    /// The back button.
+    Back,
+    /// The forward button.
+    Forward,
     /// The address field.
     Address,
     /// In the bar, but not on a control.
@@ -126,15 +132,33 @@ pub enum Hit {
     Page,
 }
 
+/// The rectangle of the back button, in window CSS pixels.
+fn back_rect() -> Rect {
+    Rect {
+        x: 8.0,
+        y: 8.0,
+        width: 24.0,
+        height: 24.0,
+    }
+}
+
+/// The rectangle of the forward button: the size of the back button, 4px to its right.
+fn forward_rect() -> Rect {
+    Rect {
+        x: 36.0,
+        ..back_rect()
+    }
+}
+
 /// The rectangle of the address field in a window `width` CSS pixels wide.
 ///
-/// It starts at x = 8 and leaves an 8px gap at the right edge. The field gets wider with
+/// It starts at x = 68 and leaves an 8px gap at the right edge. The field gets wider with
 /// the window. `max(0.0)` keeps the width positive in a very narrow window.
 fn address_rect(width: f32) -> Rect {
     Rect {
-        x: 8.0,
+        x: 68.0,
         y: 6.0,
-        width: (width - 8.0 - 8.0).max(0.0),
+        width: (width - 68.0 - 8.0).max(0.0),
         height: 28.0,
     }
 }
@@ -147,6 +171,10 @@ pub fn hit(x: f32, y: f32, width: f32) -> Hit {
     // The bar covers `0 <= y < HEIGHT`. All points below it belong to the page.
     if y >= HEIGHT {
         Hit::Page
+    } else if back_rect().contains(x, y) {
+        Hit::Back
+    } else if forward_rect().contains(x, y) {
+        Hit::Forward
     } else if address_rect(width).contains(x, y) {
         Hit::Address
     } else {
@@ -160,6 +188,10 @@ pub fn hit(x: f32, y: f32, width: f32) -> Hit {
 pub struct ChromeState<'a> {
     /// The address field: its text, focus, and selection.
     pub address: &'a AddressBar,
+    /// The back button is enabled.
+    pub can_go_back: bool,
+    /// The forward button is enabled.
+    pub can_go_forward: bool,
 }
 
 /// Draws the bar at the top of `canvas`. `width` is the window width in CSS pixels.
@@ -202,6 +234,24 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut Fonts, scale: f32, width: f32, stat
         },
         LINE_COLOR,
     );
+
+    // Back and forward buttons. A button with nowhere to go is gray.
+    for (rect, label, enabled) in [
+        (back_rect(), "<", state.can_go_back),
+        (forward_rect(), ">", state.can_go_forward),
+    ] {
+        // Center the label: half of the free width goes on each side of the text.
+        let label_x = (rect.x + (rect.width - font.measure(label, FONT_SIZE)) / 2.0) * scale;
+        let color = if enabled { TEXT_COLOR } else { DISABLED_COLOR };
+        canvas.draw_text(
+            font,
+            (label_x, text_top(font, rect)),
+            label,
+            size,
+            color,
+            255,
+        );
+    }
 
     // The address field: a border, then a white inside.
     // Fill the full field with the border color, then fill a smaller white rectangle on
@@ -336,7 +386,8 @@ mod tests {
     // Each point maps to the correct control, and the edge `y == HEIGHT` belongs to the page.
     #[test]
     fn hit_areas() {
-        assert_eq!(hit(4.0, 20.0, 800.0), Hit::Bar);
+        assert_eq!(hit(10.0, 10.0, 800.0), Hit::Back);
+        assert_eq!(hit(40.0, 10.0, 800.0), Hit::Forward);
         assert_eq!(hit(400.0, 20.0, 800.0), Hit::Address);
         assert_eq!(hit(797.0, 20.0, 800.0), Hit::Bar);
         assert_eq!(hit(400.0, 40.0, 800.0), Hit::Page);

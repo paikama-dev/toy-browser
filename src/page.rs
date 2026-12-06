@@ -9,8 +9,8 @@
 //! layout and makes a new one only when the width changes.
 //!
 //! The page owns the DOM (the parsed HTML), the author stylesheet, the style tree, and the
-//! cached layout. It does not own the window or the scroll position: those belong to the
-//! browser shell (`browser.rs`).
+//! cached layout. It does not own the window, the scroll position, or the history: those
+//! belong to the browser shell (`browser.rs`), and they stay when the page changes.
 //!
 //! Error pages: when a URL does not load, the browser still shows a page. The page is HTML
 //! that this module makes, and it goes through the same pipeline as a real page.

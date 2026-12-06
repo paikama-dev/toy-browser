@@ -415,3 +415,21 @@ The layout dump now shows the link of each fragment after "->".
 and `link_at`), `src/app.rs` (`CursorMoved`), in this order.
 
 **Try:** `cargo run -- --dump-layout https://example.com`, then `cargo run` and click the link
+
+### 20. Go back and forward in history
+
+After a link click, the user often wants to return to the page before. The browser keeps a session history for that.
+The history is a list of visited URLs and an index that points to the current entry.
+A link click or an address bar entry adds a new entry after the current one. Back and forward only move the index.
+A new visit after "back" removes the forward entries, so the history stays one line, not a tree.
+A redirect changes the URL of the current entry and does not add an entry. Otherwise "back" would go to the old URL and redirect again.
+Reload, back, and forward load a page in the current entry, so the history does not grow.
+The chrome now has back and forward buttons at the left of the address field. A button is gray when it has nowhere to go.
+Cmd+[ and Cmd+] do the same as the buttons, and the cursor becomes a hand over a button.
+This toy keeps only the URL in each entry, so "back" loads the page again from the network.
+Real browsers also keep the scroll position and the form data, and sometimes the full page in memory.
+
+**Read:** `src/history.rs` (`visit`, `back`, and `forward`), `src/browser.rs` (`navigate` and `show`),
+`src/chrome.rs` (the buttons in `hit` and `draw`), `src/app.rs` (Cmd+[ and Cmd+]), in this order.
+
+**Try:** `cargo run`, click the link, then press Cmd+[ to go back
