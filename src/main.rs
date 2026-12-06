@@ -18,7 +18,7 @@
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
 //! screenshots to PNG files, style (matching, cascade, inheritance, computed values), layout
 //! (block and inline), paint (display list: backgrounds, borders, colored text, underlines),
-//! interaction (scrolling).
+//! interaction (scrolling, address bar).
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
@@ -31,8 +31,8 @@
 //! - `--dump-style` prints the style tree and does not open a window.
 //! - `--dump-layout` prints the layout tree for a 1024px wide window and does not open a window.
 //! - `--dump-paint` prints the display list for a 1024px wide window and does not open a window.
-//! - `--screenshot PATH` renders one frame to a PNG file and does not open a window.
-//!   `--scroll PIXELS` scrolls the page down first.
+//! - `--screenshot PATH` renders one frame (with the address bar) to a PNG file and does not
+//!   open a window. `--scroll PIXELS` scrolls the page down first.
 //! - Without an option, the browser opens a window that shows the page.
 //! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps
 //!   go to stdout.
@@ -40,6 +40,7 @@
 mod app;
 mod browser;
 mod canvas;
+mod chrome;
 mod css;
 mod html;
 mod layout;
@@ -135,7 +136,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    let mut browser = browser::Browser::new(fonts, &url)?;
+    let mut browser = browser::Browser::new(fonts, &url);
 
     // Screenshot mode: render one frame into memory and save it as a PNG file.
     // There is no window, so this works in tests and on a machine with no display.

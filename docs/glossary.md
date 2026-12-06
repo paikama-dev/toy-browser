@@ -2,6 +2,7 @@
 
 The terms that the code comments and the chapters use.
 
+- **Address bar**: the text field in the chrome that shows the URL of the page. The user can type a new URL in it.
 - **Advance width**: the distance from the start of one glyph to the start of the next glyph.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
@@ -21,11 +22,13 @@ The terms that the code comments and the chapters use.
 - **Box model**: the four nested areas of a box: the content area, the padding, the border, and the margin.
 - **Browser shell**: the part of the browser around the page, for example the scroll position and the window size.
 - **Canvas background**: the color of the area outside all boxes. It comes from `<html>`, or else from `<body>`.
+- **Caret**: the thin vertical line in a text field that shows where typed text goes.
 - **Cascade order**: the sort order of declarations: importance, origin, specificity, then source order.
 - **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
 - **Certificate**: a signed document that connects a host name to a public key.
 - **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
 - **Character reference**: a way to write a character in HTML text, for example `&amp;` for "&" or `&#60;` for "<".
+- **Chrome**: the user interface of the browser around the page, for example the address bar and the buttons.
 - **Chunk extension**: text after ';' on a chunk length line. This browser ignores it.
 - **Chunk**: one part of a chunked body.
 - **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
@@ -51,8 +54,10 @@ The terms that the code comments and the chapters use.
 - **Dot segment**: a path segment "." (this directory) or ".." (the parent directory).
 - **Element**: a node with a tag name and attributes, for example `<p class="x">`. It can contain other nodes.
 - **em**: a unit equal to the font size of the element. For `font-size` itself, the font size of the parent.
+- **Error page**: a page that the browser makes to show why a URL did not load.
 - **Event loop**: a loop that waits for an event, handles it, and waits again. Each GUI program has one.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
+- **Focus**: the state of a control that gets the keyboard input. Without focus, the keys scroll the page.
 - **Font face**: one set of glyph shapes in a font family, for example Arial Bold.
 - **Fragment**: the part of a URL after '#'. It names a part of the page, and the browser does not send it to the server.
 - **Frame buffer**: the memory that holds the pixels of one frame, row by row from the top-left corner.
@@ -60,6 +65,7 @@ The terms that the code comments and the chapters use.
 - **Glyph**: the picture of one character in a font.
 - **Header**: one `Name: value` line in a request or a response. Header names are not case-sensitive.
 - **hidden attribute**: an HTML attribute that hides an element. It acts like a user-agent rule `display: none`.
+- **Hit testing**: finding the object under a point, for example under the mouse pointer.
 - **Host header**: the request header that names the host (and a port that is not the default). One server can serve many sites.
 - **Host**: the name or the IP address of the server, for example `example.com`.
 - **HTML comment**: text between `<!--` and `-->`. The browser does not show it.
@@ -87,6 +93,7 @@ The terms that the code comments and the chapters use.
 - **Lossless compression**: compression that keeps all the data, so the decoded data is the same as the input.
 - **Margin collapsing**: two adjacent vertical margins overlap. The gap is the larger margin, not the sum of both.
 - **Margin**: the clear space outside the border, between a box and its neighbors.
+- **Modifier key**: a key that changes the meaning of other keys: Cmd, Shift, Option, or Control.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Opacity**: how much a color covers the pixels below it, from 0 (invisible) to 255 (full cover).
 - **Origin**: the source of a stylesheet: the user agent (the browser), the author (the page), or the `style` attribute.
@@ -108,6 +115,7 @@ The terms that the code comments and the chapters use.
 - **Redirect**: a response with status 301, 302, 303, 307, or 308. It tells the browser to load the URL in the `Location` header.
 - **Redraw request**: a request to the operating system for a new frame. The system sends `RedrawRequested` when it is time to draw.
 - **Relative reference**: a URL without some of its parts, for example `/about` or `img/logo.png`.
+- **Reload**: loading the current page again from the network.
 - **rem**: a unit equal to the font size of the root element, 16px by default.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
 - **Rule**: selectors and a block of declarations, for example `h1 { color: red }`.

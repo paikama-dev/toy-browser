@@ -175,11 +175,11 @@ pub fn canvas_background(root: &LayoutBox) -> Color {
 
 /// Draws the page into `canvas`. Layout is in CSS pixels; `scale` converts to device pixels.
 ///
-/// `offset_y` (in CSS pixels) moves the page down. The browser uses it to scroll: a page
-/// scrolled by 100px has an offset of -100px.
+/// `offset_y` (in CSS pixels) moves the page down. The browser uses it to put the page
+/// below its address bar, and to scroll: a page scrolled by 100px has an offset 100px smaller.
 ///
 /// The conversion for each point: `device = (css + offset) * scale`. Example: with scale 2
-/// and offset -40, a box at CSS y = 50 goes to device y = 20.
+/// and offset 40, a box at CSS y = 10 goes to device y = 100.
 pub fn draw(canvas: &mut Canvas, fonts: &mut Fonts, root: &LayoutBox, scale: f32, offset_y: f32) {
     // Fill the full canvas with the canvas background first. All boxes draw on top of it.
     let background = canvas_background(root);

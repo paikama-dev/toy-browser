@@ -1,7 +1,7 @@
 //! The native window.
 //!
 //! `winit` opens a macOS window and sends us events: the window changed size, the
-//! window must be drawn again, the mouse wheel turned, a key was pressed. This module turns
+//! window must be drawn again, the mouse moved, a key was pressed. This module turns
 //! those events into calls on the `Browser`, and copies each rendered frame to the
 //! window with `softbuffer`.
 //!
@@ -31,7 +31,16 @@
 //! redraw, and the operating system sends a `RedrawRequested` event when it is time to
 //! draw. Many changes before that event give only one redraw.
 //!
+//! Cursor icons. When the mouse is over the address field, the cursor becomes an I-beam.
+//! The browser does a hit test to find what is at the mouse.
+//!
+//! Keyboard modifiers. Cmd, Shift, Option, and Control are "modifiers". `winit` sends
+//! their state in a separate event, so the app keeps the last state and reads it when
+//! a key arrives.
+//!
 //! Keys:
+//! - Cmd+L: edit the address. Enter: load it. Escape: stop editing.
+//! - Cmd+R: reload.
 //! - Arrow up and down, Page Up and Page Down, Space, Home, End: scroll.
 
 use std::num::NonZeroU32;
@@ -40,12 +49,12 @@ use std::rc::Rc;
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
-use winit::keyboard::{Key, NamedKey};
-use winit::window::{Window, WindowId};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::window::{CursorIcon, Window, WindowId};
 
-use crate::browser::Browser;
+use crate::browser::{Browser, Hover};
 
 /// Window size in logical pixels.
 /// A logical pixel is a CSS pixel. On a Retina display the window is 2048 by 1536
@@ -70,10 +79,17 @@ struct WindowState {
 /// The application: the browser plus the window state. `winit` calls its
 /// `ApplicationHandler` methods for each event.
 pub struct App {
-    /// The browser: the page, the scroll position, and rendering.
+    /// The browser: pages, address bar, and rendering.
     browser: Browser,
     /// `None` before `resumed` creates the window.
     state: Option<WindowState>,
+    /// The modifier keys (Cmd, Shift, Option, Control) that are down now.
+    modifiers: ModifiersState,
+    /// The last mouse position, in CSS pixels.
+    /// A click event has no position, so the click uses this value.
+    mouse: (f32, f32),
+    /// What the mouse is over now. The cursor icon changes only when this changes.
+    hover: Hover,
     /// The page title in the window title bar. The title changes only when a page loads.
     title: Option<String>,
 }
@@ -84,6 +100,9 @@ impl App {
         App {
             browser,
             state: None,
+            modifiers: ModifiersState::empty(),
+            mouse: (0.0, 0.0),
+            hover: Hover::Nothing,
             title: None,
         }
     }
@@ -151,29 +170,52 @@ impl App {
             .map_or(1.0, |s| s.window.scale_factor() as f32)
     }
 
-    /// Handles one key press: a scroll key. Keys that do nothing return early, so they do
-    /// not cause a redraw.
+    /// Handles one key press: a Cmd shortcut, a key for the address bar, or a scroll key.
+    /// Keys that do nothing return early, so they do not cause a redraw.
     fn key(&mut self, event: &KeyEvent) {
         let browser = &mut self.browser;
         // The logical key is the key after the keyboard layout applies: "[" on a US
         // layout. It is not the physical position of the key.
         let key = event.logical_key.as_ref();
 
-        // One "page" is 90% of the viewport. The 10% that stays on screen lets the
-        // reader find the place where they stopped.
-        let page = browser.viewport_height() * 0.9;
-        // `f32::MIN` and `f32::MAX` scroll to the top and the bottom. `scroll_by`
-        // clamps the result to the page.
-        let dy = match key {
-            Key::Named(NamedKey::ArrowDown) => SCROLL_STEP,
-            Key::Named(NamedKey::ArrowUp) => -SCROLL_STEP,
-            Key::Named(NamedKey::PageDown | NamedKey::Space) => page,
-            Key::Named(NamedKey::PageUp) => -page,
-            Key::Named(NamedKey::Home) => f32::MIN,
-            Key::Named(NamedKey::End) => f32::MAX,
-            _ => return,
-        };
-        browser.scroll_by(dy);
+        // `super_key` is the Cmd key on macOS (the Windows key on other systems).
+        if self.modifiers.super_key() {
+            match key {
+                Key::Character("l") => browser.address.focus(),
+                Key::Character("r") => browser.reload(),
+                _ => return,
+            }
+        } else if browser.address.focused {
+            match key {
+                Key::Named(NamedKey::Enter) => browser.submit_address(),
+                Key::Named(NamedKey::Escape) => browser.cancel_address(),
+                Key::Named(NamedKey::Backspace) => browser.address.backspace(),
+                // `event.text` is the text that the key types, with Shift applied: "A",
+                // not "a". Some keys type control characters (Tab, Delete). Ignore them.
+                _ => match &event.text {
+                    Some(text) if !text.chars().any(char::is_control) => {
+                        browser.address.insert(text);
+                    }
+                    _ => return,
+                },
+            }
+        } else {
+            // One "page" is 90% of the viewport. The 10% that stays on screen lets the
+            // reader find the place where they stopped.
+            let page = browser.viewport_height() * 0.9;
+            // `f32::MIN` and `f32::MAX` scroll to the top and the bottom. `scroll_by`
+            // clamps the result to the page.
+            let dy = match key {
+                Key::Named(NamedKey::ArrowDown) => SCROLL_STEP,
+                Key::Named(NamedKey::ArrowUp) => -SCROLL_STEP,
+                Key::Named(NamedKey::PageDown | NamedKey::Space) => page,
+                Key::Named(NamedKey::PageUp) => -page,
+                Key::Named(NamedKey::Home) => f32::MIN,
+                Key::Named(NamedKey::End) => f32::MAX,
+                _ => return,
+            };
+            browser.scroll_by(dy);
+        }
         self.changed();
     }
 }
@@ -218,6 +260,7 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => self.redraw(),
             // A new size or a new scale factor needs a new frame of a different size.
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.changed(),
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             // A held key repeats with more `Pressed` events. `Released` does nothing here.
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 self.key(&event);
@@ -231,6 +274,32 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::PixelDelta(p) => -(p.y as f32) / self.scale(),
                 };
                 self.browser.scroll_by(dy);
+                self.changed();
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                // `position` is in physical pixels. Layout boxes are in CSS pixels.
+                let scale = self.scale();
+                self.mouse = (position.x as f32 / scale, position.y as f32 / scale);
+                // Hit test: find what is under the mouse.
+                let hover = self.browser.hover(self.mouse.0, self.mouse.1);
+                // Change the cursor icon only when the hover target changes.
+                if hover != self.hover
+                    && let Some(state) = &self.state
+                {
+                    state.window.set_cursor(match hover {
+                        Hover::Text => CursorIcon::Text,
+                        Hover::Nothing => CursorIcon::Default,
+                    });
+                }
+                self.hover = hover;
+            }
+            // A left click at the last mouse position. The event itself has no position.
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                self.browser.click(self.mouse.0, self.mouse.1);
                 self.changed();
             }
             // Ignore all other events, for example focus changes.

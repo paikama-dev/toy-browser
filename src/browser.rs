@@ -1,37 +1,58 @@
-//! The browser: the current page and the scroll position.
+//! The browser: the current page, the scroll position, and the address bar.
 //!
 //! ```text
-//! keys and mouse wheel (app.rs) --> Browser --> Page (DOM, style, layout)
-//!                                           --> scroll
-//!                                   Browser::render --> Canvas
+//! mouse and keys (app.rs) --> Browser --> Page (DOM, style, layout)
+//!                                     --> AddressBar, scroll
+//!                             Browser::render --> Canvas (page, then chrome on top)
 //! ```
 //!
 //! The browser is the "shell" around the page. A page holds one document. The shell holds
-//! the state that is not part of the document: the scroll position and the window size.
+//! what stays when the document changes: the address bar and the window size.
 //!
-//! This module has no window code. The window (`app.rs`) turns keyboard and mouse wheel
-//! events into calls such as `scroll_by`. Then `--screenshot` and the tests can use the
-//! browser without a window.
+//! This module has no window code. The window (`app.rs`) turns mouse and keyboard
+//! events into calls such as `click`, `scroll_by`, and `reload`. Then `--screenshot`
+//! and the tests can use the browser without a window.
 //!
-//! Loading a page blocks: the window does not open until the page is ready.
+//! Loading a page blocks: the window does not respond until the page is ready.
 //! Real browsers load pages on other threads, and show the page while it loads.
+//!
+//! Navigation: the address bar loads a new page. Reload loads the page at the current URL
+//! again.
 //!
 //! Scrolling: the page is taller than the window, so the window shows one part of it. That
 //! visible part is the "viewport". The scroll value is the page y that shows at the top of
 //! the viewport.
+//!
+//! Error pages: if a page does not load, the browser shows a page with the error message,
+//! so the user always sees a page.
 
 use crate::canvas::{Canvas, Fonts};
+use crate::chrome::{self, AddressBar, ChromeState, Hit};
+use crate::css::Stylesheet;
 use crate::page::Page;
 use crate::paint;
 use crate::style;
 use crate::url::Url;
 
+/// What is under the mouse pointer. The window uses it to choose the pointer shape.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Hover {
+    /// Not over the address field: the arrow pointer.
+    Nothing,
+    /// The address bar: a text pointer.
+    Text,
+}
+
 /// The browser shell: one window with one page.
 pub struct Browser {
     /// The loaded fonts. Layout measures text with them, and paint draws text with them.
     fonts: Fonts,
+    /// The default stylesheet. It is parsed one time and used for each page.
+    user_agent: Stylesheet,
     /// The page that the window shows now.
     page: Page,
+    /// The address field in the chrome. The window sends typed keys to it.
+    pub address: AddressBar,
     /// How far the page is scrolled, in CSS pixels from its top.
     scroll: f32,
     /// The largest scroll value: page height less viewport height. Updated on each render.
@@ -45,23 +66,71 @@ pub struct Browser {
 impl Browser {
     /// Starts the browser and loads `url`.
     ///
-    /// Returns `Err` if `url` does not load, for example for a host that does not exist.
-    pub fn new(fonts: Fonts, url: &Url) -> Result<Browser, String> {
+    /// If `url` does not load, the browser starts with an error page.
+    pub fn new(fonts: Fonts, url: &Url) -> Browser {
         let user_agent = style::user_agent_stylesheet();
-        let page = Page::load(url, &user_agent)?;
-        Ok(Browser {
+        let page = load(url, &user_agent);
+        // The viewport is unknown until the first render. `f32::MAX` lets `scroll_by` work
+        // before then; `render` clamps the scroll to the real maximum.
+        let mut browser = Browser {
             fonts,
+            user_agent,
             page,
+            address: AddressBar::default(),
             scroll: 0.0,
             max_scroll: f32::MAX,
             viewport: (0.0, 0.0),
             canvas: Canvas::new(0, 0),
-        })
+        };
+        browser.shown();
+        browser
     }
 
     /// The title of the current page. The window shows it in its title bar.
     pub fn title(&self) -> &str {
         &self.page.title
+    }
+
+    /// Loads `url` and shows the new page from its top.
+    pub fn navigate(&mut self, url: &Url) {
+        // The new page replaces the old one. The old DOM, style tree, and layout are freed.
+        self.page = load(url, &self.user_agent);
+        self.shown();
+    }
+
+    /// Resets the view for a new page.
+    ///
+    /// The page starts at its top. The address bar shows the new URL and loses its focus.
+    fn shown(&mut self) {
+        self.scroll = 0.0;
+        self.max_scroll = f32::MAX;
+        self.address.show(&self.page.url.to_string());
+    }
+
+    /// Loads the current page again from the network.
+    pub fn reload(&mut self) {
+        let url = self.page.url.clone();
+        self.navigate(&url);
+    }
+
+    /// Loads the URL in the address bar (the Enter key).
+    ///
+    /// If the text is not a valid URL, the page does not change and the field keeps focus.
+    pub fn submit_address(&mut self) {
+        let text = self.address.url_text();
+        match Url::parse(&text) {
+            Ok(url) => self.navigate(&url),
+            Err(e) => {
+                eprintln!("error: {e}");
+                // Keep the text, so the user can correct it.
+                self.address.focus();
+            }
+        }
+    }
+
+    /// Stops editing and shows the page URL again (the Escape key).
+    pub fn cancel_address(&mut self) {
+        self.address.show(&self.page.url.to_string());
     }
 
     /// Scrolls by `dy` CSS pixels. A positive value moves down the page.
@@ -77,15 +146,42 @@ impl Browser {
         self.viewport.1
     }
 
-    /// Draws one frame of the page.
+    /// Handles a click at `(x, y)` in window CSS pixels.
+    ///
+    /// The chrome finds what is under the point. A click on the address field gives it focus.
+    pub fn click(&mut self, x: f32, y: f32) {
+        match chrome::hit(x, y, self.viewport.0) {
+            Hit::Address => self.address.focus(),
+            Hit::Bar => {}
+            Hit::Page => {
+                // A click outside the address field ends the edit, as in other browsers.
+                if self.address.focused {
+                    self.cancel_address();
+                }
+            }
+        }
+    }
+
+    /// Returns what is at `(x, y)` in window CSS pixels.
+    ///
+    /// The window calls this on each mouse move.
+    pub fn hover(&mut self, x: f32, y: f32) -> Hover {
+        match chrome::hit(x, y, self.viewport.0) {
+            Hit::Address => Hover::Text,
+            Hit::Bar => Hover::Nothing,
+            Hit::Page => Hover::Nothing,
+        }
+    }
+
+    /// Draws one frame: the page, then the chrome on top of it.
     /// `width` and `height` are in device pixels. `scale` is device pixels in one CSS pixel.
     ///
     /// A high-density screen has 2 device pixels for each CSS pixel. Layout works in CSS
     /// pixels, so a page has the same size on all screens. Paint multiplies by `scale`.
     pub fn render(&mut self, width: usize, height: usize, scale: f32) -> &Canvas {
-        // The viewport is the full window, in CSS pixels.
+        // The viewport is the window less the chrome bar, in CSS pixels.
         let viewport_width = width as f32 / scale;
-        let viewport_height = height as f32 / scale;
+        let viewport_height = (height as f32 / scale - chrome::HEIGHT).max(0.0);
         self.viewport = (viewport_width, viewport_height);
 
         // A page shorter than the viewport cannot scroll: its maximum scroll is 0.
@@ -99,10 +195,28 @@ impl Browser {
             self.canvas = Canvas::new(width, height);
         }
         let canvas = &mut self.canvas;
-        // Scrolling moves the page up: a page scrolled by 100px draws 100px higher.
-        paint::draw(canvas, &mut self.fonts, layout, scale, -self.scroll);
+        // The last argument is the window y of the page top: below the chrome, moved up by the
+        // scroll. Paint draws the page first, and the chrome covers the part above HEIGHT.
+        paint::draw(
+            canvas,
+            &mut self.fonts,
+            layout,
+            scale,
+            chrome::HEIGHT - self.scroll,
+        );
+        let state = ChromeState {
+            address: &self.address,
+        };
+        chrome::draw(canvas, &mut self.fonts, scale, viewport_width, &state);
         canvas
     }
+}
+
+/// Loads a page. If it fails, returns a page that shows the error.
+///
+/// The error page keeps `url`, so the address bar shows the URL that failed.
+fn load(url: &Url, user_agent: &Stylesheet) -> Page {
+    Page::load(url, user_agent).unwrap_or_else(|e| Page::error(url.clone(), &e, user_agent))
 }
 
 #[cfg(test)]
@@ -116,7 +230,7 @@ mod tests {
         let path = dir.join(name);
         std::fs::write(&path, html).unwrap();
         let url = Url::parse(&format!("file://{}", path.display())).unwrap();
-        (Browser::new(Fonts::load().unwrap(), &url).unwrap(), dir)
+        (Browser::new(Fonts::load().unwrap(), &url), dir)
     }
 
     // The scroll value stays between 0 and `max_scroll`, whatever the scroll amount.
@@ -131,5 +245,13 @@ mod tests {
         assert_eq!(b.scroll, b.max_scroll);
         assert!(b.max_scroll > 0.0);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // A URL that does not load gives an error page, not a crash or an empty window.
+    #[test]
+    fn missing_file_shows_error_page() {
+        let url = Url::parse("file:///no/such/file.html").unwrap();
+        let b = Browser::new(Fonts::load().unwrap(), &url);
+        assert_eq!(b.title(), "Cannot load page");
     }
 }

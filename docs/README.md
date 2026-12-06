@@ -29,6 +29,7 @@ flowchart LR
     canvas["canvas: pixels"]
     window["window"]
     png["PNG file"]
+    shell["browser shell: address bar, links, history"]
     url --> fetch
     fetch -->|HTML text| tok
     tok -->|tokens| tree
@@ -40,6 +41,8 @@ flowchart LR
     paint -->|commands| canvas
     canvas -->|frame| window
     canvas -->|frame| png
+    window -->|clicks and keys| shell
+    shell -->|new URL| url
 ```
 
 ## Chapters
@@ -375,3 +378,23 @@ The browser has no window code, so `--screenshot` and the tests can use it too.
 (`offset_y` in `draw`), `src/app.rs` (`key` and `MouseWheel`), in this order.
 
 **Try:** `cargo run -- --screenshot /tmp/scrolled.png --scroll 400 https://en.wikipedia.org/wiki/Web_browser`
+
+### 18. Add an address bar and an error page
+
+A browser needs a way to go to another page. This step adds the chrome: the bar above the page, with an address field.
+"Chrome" is the name for the user interface around the web content. The page cannot change it, so the user can trust the address that it shows.
+The chrome is not HTML. The browser draws it on the canvas directly, on top of the page, and the page starts below the bar.
+A click gives a point. Hit testing finds the control under the point: the address field, the bar, or the page.
+The window now tracks the mouse. Over the address field, the cursor becomes an I-beam.
+When the address field has focus, keys go to it. Cmd+L or a click gives it focus and selects all the text, so typing replaces the URL.
+Enter loads the URL, and Escape stops the edit. Text without a scheme gets `https://`.
+Cmd+R loads the current page again.
+The window keeps the state of the modifier keys (Cmd, Shift, Option, and Control) from a separate event, and reads it when a key arrives.
+When a URL does not load, the browser does not stop. It shows an error page. That page is HTML that the browser makes, and it goes through the same pipeline as a real page.
+Each page now keeps its URL after redirects, so the address bar shows the real address.
+
+**Read:** `src/chrome.rs` (`AddressBar`, `hit`, and `draw`), `src/browser.rs` (`click`, `submit_address`, and `load`),
+`src/page.rs` (`Page::error`), `src/app.rs` (`key` and `CursorMoved`), in this order.
+
+**Try:** `cargo run -- --screenshot /tmp/error.png http://no-such-host.invalid/`, then open the window with `cargo run`
+and press Cmd+L

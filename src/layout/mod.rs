@@ -85,6 +85,16 @@ pub struct Rect {
     pub height: f32,
 }
 
+impl Rect {
+    /// Returns true if the point `(x, y)` is in the rectangle.
+    ///
+    /// The left and top edges are in the rectangle, the right and bottom edges are not.
+    /// So a point on the line between two adjacent rectangles is in one of them only.
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
+    }
+}
+
 /// Sizes for the four sides of a box.
 ///
 /// The padding, border, and margin of a box each use one `Edges` value.

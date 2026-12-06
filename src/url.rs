@@ -124,7 +124,7 @@ impl Url {
     /// Errors: no "://", a scheme other than http, https, or file, a port that is not a
     /// number from 0 to 65535, an IPv6 host without ']', or an empty host.
     pub fn parse(input: &str) -> Result<Url, String> {
-        // Spaces around the URL are not part of it.
+        // A user can type spaces around the URL in the address bar. They are not part of it.
         let input = input.trim();
         // The scheme is the text before the first "://".
         let (scheme, rest) = input
@@ -383,7 +383,7 @@ fn remove_dot_segments(path: &str) -> String {
 }
 
 /// Writes the URL in its text form, for example `http://localhost:8000/a?q=1`.
-/// The log lines and the window title show this form.
+/// The address bar and the log lines show this form.
 impl std::fmt::Display for Url {
     /// Writes scheme, "://", authority, and path (with query).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
