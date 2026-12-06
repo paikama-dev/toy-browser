@@ -39,8 +39,15 @@
 //! Fragment. The fragment starts with '#'. It names a part of the page, for example a
 //! heading. The browser does not send it to the server. This toy removes it from the URL.
 //!
-//! Real browsers use the full URL Standard parser. It also handles more schemes,
-//! internationalized domain names (punycode), and many error cases.
+//! Dot segments. A path segment "." means "this directory", and ".." means "the parent
+//! directory". The URL spec removes them, so `/a/b/../c` becomes `/a/c`. This toy removes
+//! them in the result of `Url::join`.
+//!
+//! Relative references. A page can also refer to other URLs with a relative form, for
+//! example `/about` or `img/logo.png`. `Url::join` makes a full URL from such a
+//! reference and the URL of the current page (the "base URL"). RFC 3986 section 5
+//! gives the rules. Real browsers use the full URL Standard parser. It also handles
+//! more schemes, internationalized domain names (punycode), and many error cases.
 //!
 //! File URLs. A `file://` URL names a file on the local disk: `file:///tmp/a.html`.
 //! The host is empty, so the path starts after the third '/'.
@@ -168,6 +175,116 @@ impl Url {
             path,
         })
     }
+
+    /// Makes a full URL from `reference`, relative to this URL.
+    ///
+    /// | reference           | result (base `https://a.com/x/y.html`) |
+    /// |---------------------|----------------------------------------|
+    /// | `http://b.com/`     | `http://b.com/`                        |
+    /// | `//b.com/z`         | `https://b.com/z`                      |
+    /// | `/z`                | `https://a.com/z`                      |
+    /// | `z.html`            | `https://a.com/x/z.html`               |
+    /// | `../z.html`         | `https://a.com/z.html`                 |
+    /// | `?q=1`              | `https://a.com/x/y.html?q=1`           |
+    /// | `#top`              | `https://a.com/x/y.html`               |
+    ///
+    /// A reference with a scheme that the browser cannot load, for example `mailto:a@b.c`
+    /// or `javascript:void(0)`, is an error.
+    ///
+    /// The redirects (`Location` header) of a page use this function.
+    pub fn join(&self, reference: &str) -> Result<Url, String> {
+        // Spaces around the reference are not part of it. The URL spec removes them.
+        let reference = reference.trim();
+        // A reference with a scheme is absolute. The scheme is before the first ':', and it
+        // cannot contain '/' or '?', so "/login?next=https://a.com/" is relative.
+        if let Some((scheme, _)) = reference.split_once(':')
+            && is_scheme(scheme)
+        {
+            return match scheme.to_ascii_lowercase().as_str() {
+                "http" | "https" | "file" => Url::parse(reference),
+                _ => Err(format!("scheme not supported: {scheme}")),
+            };
+        }
+        // A "scheme-relative" reference, "//host/path", keeps only the scheme of the base.
+        // Pages use it to load a file with the same protocol as the page.
+        if let Some(rest) = reference.strip_prefix("//") {
+            return Url::parse(&format!("{}://{rest}", self.scheme.name()));
+        }
+
+        // Remove the fragment. This toy does not keep fragments, so "#top" gives the base URL.
+        let reference = reference.split_once('#').map_or(reference, |(r, _)| r);
+        // The base path without its query: "/x/y.html?q=1" gives "/x/y.html".
+        let base = self
+            .path
+            .split_once('?')
+            .map_or(self.path.as_str(), |(p, _)| p);
+        // Select the new path from the form of the reference (RFC 3986 section 5.2.2).
+        let path = if reference.is_empty() {
+            self.path.clone() // Only a fragment, or nothing: the same page.
+        } else if reference.starts_with('/') {
+            // An absolute path replaces the full base path.
+            reference.to_string()
+        } else if reference.starts_with('?') {
+            format!("{base}{reference}") // A new query for the same path.
+        } else {
+            // Relative to the directory of the base path: "/x/y.html" gives "/x/".
+            // The directory is the base path up to and with its last '/'.
+            format!("{}{reference}", &base[..=base.rfind('/').unwrap_or(0)])
+        };
+
+        // The scheme, host, and port stay the same as in the base URL.
+        // `remove_dot_segments` removes the ".." segments that the step above can add.
+        Ok(Url {
+            path: remove_dot_segments(&path),
+            ..self.clone()
+        })
+    }
+}
+
+/// Returns true if `s` has the form of a URL scheme: a letter, then letters, digits, '+', '-', or '.'.
+///
+/// `join` uses this to tell "mailto:a@b.c" (a scheme) from "./a:b" (a relative path).
+fn is_scheme(s: &str) -> bool {
+    let mut chars = s.chars();
+    // The first character must be a letter. An empty string is not a scheme.
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// Removes "." and ".." segments, for example "/a/b/../c/./d" gives "/a/c/d".
+///
+/// This follows the idea of RFC 3986 section 5.2.4. A ".." at the root stays at the root:
+/// "/../a" gives "/a". The query is not a path, so dots in it stay.
+fn remove_dot_segments(path: &str) -> String {
+    // Keep the query apart, so a "/../" in "?next=/../" does not change.
+    let (path, query) = match path.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (path, None),
+    };
+    // Use the output segments as a stack: ".." removes the last one.
+    let mut out: Vec<&str> = Vec::new();
+    // `skip(1)` drops the empty text before the leading '/'.
+    for segment in path.split('/').skip(1) {
+        match segment {
+            "." => {}
+            ".." => {
+                // `pop` on an empty stack does nothing, so ".." cannot go above the root.
+                out.pop();
+            }
+            s => out.push(s),
+        }
+    }
+    // A path that ends with "/." or "/.." refers to a directory, so keep the last '/'.
+    if path.ends_with("/.") || path.ends_with("/..") {
+        out.push("");
+    }
+    // Join the segments again. An empty segment at the end gives a trailing '/'.
+    let mut result = format!("/{}", out.join("/"));
+    if let Some(q) = query {
+        result.push('?');
+        result.push_str(q);
+    }
+    result
 }
 
 /// Writes the URL in its text form, for example `http://localhost:8000/a?q=1`.
@@ -260,5 +377,63 @@ mod tests {
         ] {
             assert_eq!(Url::parse(s).unwrap().to_string(), s);
         }
+    }
+
+    // Each form of relative reference resolves against the base URL as RFC 3986 says.
+    #[test]
+    fn join_references() {
+        let base = Url::parse("https://a.com/x/y.html?q=1").unwrap();
+        let cases = [
+            ("http://b.com/", "http://b.com/"),
+            ("//b.com/z", "https://b.com/z"),
+            ("/z", "https://a.com/z"),
+            ("z.html", "https://a.com/x/z.html"),
+            ("../z.html", "https://a.com/z.html"),
+            ("./z/../w?k=v", "https://a.com/x/w?k=v"),
+            ("..", "https://a.com/"),
+            ("../../../z", "https://a.com/z"),
+            ("?page=2", "https://a.com/x/y.html?page=2"),
+            (
+                "/login?next=https://a.com/",
+                "https://a.com/login?next=https://a.com/",
+            ),
+        ];
+        for (reference, expected) in cases {
+            assert_eq!(
+                base.join(reference).unwrap().to_string(),
+                expected,
+                "{reference}"
+            );
+        }
+    }
+
+    // A fragment-only reference stays on the same document. Schemes that the browser
+    // cannot load are errors, and a ':' in a relative path is not a scheme.
+    #[test]
+    fn join_fragments_and_other_schemes() {
+        let base = Url::parse("https://a.com/x/y.html").unwrap();
+        assert_eq!(base.join("#top").unwrap(), base);
+        assert_eq!(base.join("").unwrap(), base);
+        assert_eq!(
+            base.join("z.html#part").unwrap().to_string(),
+            "https://a.com/x/z.html"
+        );
+        assert!(base.join("mailto:someone@example.com").is_err());
+        assert!(base.join("javascript:void(0)").is_err());
+        // A colon later in a relative path is not a scheme.
+        assert_eq!(
+            base.join("./a:b").unwrap().to_string(),
+            "https://a.com/x/a:b"
+        );
+    }
+
+    // A relative reference keeps the port of the base URL.
+    #[test]
+    fn join_keeps_port() {
+        let base = Url::parse("http://localhost:8000/a/").unwrap();
+        assert_eq!(
+            base.join("b").unwrap().to_string(),
+            "http://localhost:8000/a/b"
+        );
     }
 }

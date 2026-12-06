@@ -105,3 +105,22 @@ The default port of `https` is 443. The URL parser also removes the `#fragment` 
 in this order.
 
 **Try:** `cargo run -- https://example.com`
+
+### 05. Follow redirects and resolve relative URLs
+
+A server can tell the browser that a page is at a different URL.
+It sends a status of 301, 302, 303, 307, or 308 and a `Location` header with the new URL.
+The browser then loads the new URL. This is a redirect.
+Many sites redirect `http://` to `https://`, or a short URL to a long one.
+The browser follows a chain of redirects, but stops after 10, so a loop cannot run forever.
+The `Location` value can be relative, for example `/new-page`.
+A relative reference gets its scheme, host, and port from the current URL, the base URL.
+`Url::join` follows the rules of RFC 3986 to make a full URL from a reference and a base URL.
+A path can contain "." and ".." segments. `remove_dot_segments` removes them.
+The response keeps the final URL, and the window title shows it.
+Real browsers also change a POST to a GET for some redirects. This browser sends only GET requests.
+
+**Read:** `src/net.rs` (`fetch` and `fetch_once`), `src/url.rs` (`join`, `is_scheme`, and
+`remove_dot_segments`), in this order.
+
+**Try:** `cargo run -- http://github.com`

@@ -22,8 +22,8 @@
 //! many processes for security and the GPU for drawing. This toy has no JavaScript.
 //!
 //! Usage: `browser [URL]`
-//! - The browser prints the request line, the status line, and the headers to stdout.
-//!   Then it opens a window that shows the response body as text.
+//! - The browser prints the request line, one line for each redirect, the status line, and
+//!   the headers to stdout. Then it opens a window that shows the response body as text.
 
 mod app;
 mod canvas;
@@ -74,7 +74,7 @@ fn run() -> Result<(), String> {
     // The app holds the window title (the URL), the text, and the font. `run_app` below
     // hands control to the winit event loop and returns only when the window closes.
     // Until then, winit calls the methods of `app` for each event.
-    let mut app = app::App::new(url.to_string(), response.text().into_owned(), font);
+    let mut app = app::App::new(response.url.to_string(), response.text().into_owned(), font);
 
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     event_loop.run_app(&mut app).map_err(|e| e.to_string())

@@ -6,6 +6,7 @@ The terms that the code comments and the chapters use.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
 - **Ascent**: the distance from the top of a line to its baseline.
+- **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
 - **Certificate**: a signed document that connects a host name to a public key.
@@ -16,6 +17,7 @@ The terms that the code comments and the chapters use.
 - **Coverage**: how much of a pixel is inside a glyph, from 0 (empty) to 255 (full ink).
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
+- **Dot segment**: a path segment "." (this directory) or ".." (the parent directory).
 - **Event loop**: a loop that waits for an event, handles it, and waits again. Each GUI program has one.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
 - **Fragment**: the part of a URL after '#'. It names a part of the page, and the browser does not send it to the server.
@@ -28,6 +30,7 @@ The terms that the code comments and the chapters use.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
+- **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
 - **Physical pixel**: one dot of the display.
@@ -35,9 +38,12 @@ The terms that the code comments and the chapters use.
 - **Port**: a number from 0 to 65535 that selects one program on the server. The default port of `http` is 80.
 - **Query**: the part of a URL after '?' that gives parameters, for example `?q=rust`.
 - **Rasterize**: to change the outlines of a glyph into pixels.
+- **Redirect**: a response with status 301, 302, 303, 307, or 308. It tells the browser to load the URL in the `Location` header.
 - **Redraw request**: a request to the operating system for a new frame. The system sends `RedrawRequested` when it is time to draw.
+- **Relative reference**: a URL without some of its parts, for example `/about` or `img/logo.png`.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
+- **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
 - **Status code**: the number in the status line. 2xx is success, 3xx is a redirect, 4xx and 5xx are errors.
 - **Status line**: the first line of an HTTP response, for example `HTTP/1.1 200 OK`.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.

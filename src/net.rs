@@ -51,6 +51,9 @@
 //! browser checks the signature and checks that the certificate names the host. Then
 //! both sides agree on keys, and TLS encrypts all later bytes.
 //!
+//! Redirects. A status of 301, 302, 303, 307, or 308 tells the browser to load the URL
+//! in the `Location` header. The browser follows a chain of redirects, up to a limit.
+//!
 //! Timeouts. A server can stop and send nothing. Without a limit, the browser waits for
 //! a very long time. So each read has a timeout.
 //!
@@ -66,9 +69,14 @@ use std::time::Duration;
 
 use crate::url::{Scheme, Url};
 
+/// The browser stops after this number of redirects, so a redirect loop cannot run forever.
+const MAX_REDIRECTS: usize = 10;
+
 /// A loaded page.
 #[derive(Debug)]
 pub struct Response {
+    /// The URL of the page after all redirects.
+    pub url: Url,
     /// Status code, for example 200 or 404. Files always get 200.
     pub status: u16,
     /// Reason text after the status code, for example "OK".
@@ -89,12 +97,35 @@ impl Response {
     }
 }
 
-/// Loads the resource at `url`. Selects the loader from the scheme.
+/// Loads the resource at `url`. Follows redirects.
 ///
-/// Returns the response, also for an error status such as 404: the page shows
+/// Returns the final response, also for an error status such as 404: the page shows
 /// the body that the server sent. Returns `Err` when the connection or the response
-/// fails.
+/// fails, when a redirect has no `Location`, or after `MAX_REDIRECTS` redirects.
 pub fn fetch(url: &Url) -> Result<Response, String> {
+    let mut url = url.clone();
+    // One first request plus up to `MAX_REDIRECTS` redirects.
+    for _ in 0..=MAX_REDIRECTS {
+        let response = fetch_once(&url)?;
+        // 301 and 308 are permanent moves. 302, 303, and 307 are temporary. All of them
+        // name the new URL in `Location`. A GET request stays a GET for all five.
+        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+            return Ok(response);
+        }
+        let location = response
+            .headers
+            .get("location")
+            .ok_or_else(|| format!("redirect {} has no Location header", response.status))?;
+        // The Location value can be relative, for example "/new-page".
+        let next = url.join(location)?;
+        println!("{} {} -> {next}", response.status, response.reason);
+        url = next;
+    }
+    Err(format!("more than {MAX_REDIRECTS} redirects"))
+}
+
+/// Loads one URL, with no redirects. Selects the loader from the scheme.
+fn fetch_once(url: &Url) -> Result<Response, String> {
     match url.scheme {
         Scheme::Http | Scheme::Https => fetch_http(url),
         Scheme::File => fetch_file(url),
@@ -107,6 +138,7 @@ pub fn fetch(url: &Url) -> Result<Response, String> {
 fn fetch_file(url: &Url) -> Result<Response, String> {
     let bytes = std::fs::read(&url.path).map_err(|e| format!("cannot read {}: {e}", url.path))?;
     Ok(Response {
+        url: url.clone(),
         status: 200,
         reason: "OK".to_string(),
         headers: HashMap::new(),
@@ -149,7 +181,7 @@ fn fetch_http(url: &Url) -> Result<Response, String> {
         exchange(tcp, url)?
     };
 
-    parse_response(&raw)
+    parse_response(url, &raw)
 }
 
 /// Sends the request on `stream` and reads the full response.
@@ -188,7 +220,7 @@ fn exchange<S: Read + Write>(mut stream: S, url: &Url) -> Result<Vec<u8>, String
 ///
 /// Returns `Err` if there is no empty line after the headers, or if the status line
 /// has no number.
-fn parse_response(raw: &[u8]) -> Result<Response, String> {
+fn parse_response(url: &Url, raw: &[u8]) -> Result<Response, String> {
     // The first "\r\n\r\n" is the end of the last header line plus the empty line.
     // The body starts after these 4 bytes.
     let split = find(raw, b"\r\n\r\n").ok_or("response has no empty line after the headers")?;
@@ -233,6 +265,7 @@ fn parse_response(raw: &[u8]) -> Result<Response, String> {
     };
 
     Ok(Response {
+        url: url.clone(),
         status,
         reason,
         headers,
@@ -288,6 +321,11 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 mod tests {
     use super::*;
 
+    /// A URL for `parse_response`. The tests do not connect to it.
+    fn test_url() -> Url {
+        Url::parse("http://test/").unwrap()
+    }
+
     // The status line, header names (lowercase), trimmed header values, and the body
     // parse correctly. A "\r\n\r\n" inside the body does not end the body.
     #[test]
@@ -297,7 +335,7 @@ mod tests {
                    X-Test:  value with spaces \r\n\
                    \r\n\
                    <h1>Missing</h1>\r\n\r\nmore";
-        let r = parse_response(raw).unwrap();
+        let r = parse_response(&test_url(), raw).unwrap();
         assert_eq!(r.status, 404);
         assert_eq!(r.reason, "Not Found");
         assert_eq!(r.headers["content-type"], "text/html");
@@ -308,9 +346,9 @@ mod tests {
     // An empty response, a response with no empty line, and a bad status line are errors.
     #[test]
     fn rejects_bad_responses() {
-        assert!(parse_response(b"").is_err());
-        assert!(parse_response(b"HTTP/1.1 200 OK\r\n").is_err());
-        assert!(parse_response(b"garbage\r\n\r\n").is_err());
+        assert!(parse_response(&test_url(), b"").is_err());
+        assert!(parse_response(&test_url(), b"HTTP/1.1 200 OK\r\n").is_err());
+        assert!(parse_response(&test_url(), b"garbage\r\n\r\n").is_err());
     }
 
     // A chunked body joins its parts and ignores chunk extensions.
@@ -322,7 +360,10 @@ mod tests {
                    5\r\nHello\r\n\
                    7;ext=1\r\n, world\r\n\
                    0\r\n\r\n";
-        assert_eq!(parse_response(raw).unwrap().text(), "Hello, world");
+        assert_eq!(
+            parse_response(&test_url(), raw).unwrap().text(),
+            "Hello, world"
+        );
     }
 
     // Chunk lengths count bytes, not characters, and are hexadecimal.
@@ -350,6 +391,6 @@ mod tests {
                    Transfer-Encoding: identity, chunked\r\n\
                    \r\n\
                    2\r\nok\r\n0\r\n\r\n";
-        assert_eq!(parse_response(raw).unwrap().text(), "ok");
+        assert_eq!(parse_response(&test_url(), raw).unwrap().text(), "ok");
     }
 }
