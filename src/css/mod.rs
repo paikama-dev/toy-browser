@@ -8,13 +8,13 @@
 //! margins, and more. HTML gives the structure of the page. CSS gives the presentation.
 //!
 //! A page gets CSS from three places: `<style>` elements, `<link rel=stylesheet>` files, and the `style`
-//! attribute of one element. This browser reads the `<style>` elements with `parse`, because they contain
-//! full rules. A `style` attribute contains only declarations, so it uses `parse_declarations`.
+//! attribute of one element. The first two contain full rules, so they use `parse`. A `style` attribute
+//! contains only declarations, so it uses `parse_declarations`.
 //!
 //! The parser (`parser.rs`) reads the text. The data model (`stylesheet.rs`) holds the result. This stage
 //! does not know about the DOM tree.
 //!
-//! The style stage (`style/`) matches the rules of the stylesheet to the elements of the DOM tree.
+//! Piece 5 (style) matches the rules of the stylesheet to the elements of the DOM tree.
 //!
 //! A real browser first splits CSS into tokens with the algorithm of the CSS Syntax specification. Then it
 //! parses each property value with the grammar of that property. This toy reads the characters directly,

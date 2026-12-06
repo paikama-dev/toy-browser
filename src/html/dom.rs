@@ -141,15 +141,15 @@ impl Node {
         self.children.iter().find_map(|c| c.find(tag))
     }
 
-    /// Adds all elements with the tag `tag` to `out`, in document order.
+    /// Adds all elements with a tag in `tags` to `out`, in document order.
     ///
-    /// For example, `page.rs` uses it to find all `<style>` elements.
-    pub fn find_all<'a>(&'a self, tag: &str, out: &mut Vec<&'a Node>) {
-        if self.tag() == Some(tag) {
+    /// For example, `page.rs` uses it to find all `<style>` and `<link>` elements.
+    pub fn find_all<'a>(&'a self, tags: &[&str], out: &mut Vec<&'a Node>) {
+        if self.tag().is_some_and(|t| tags.contains(&t)) {
             out.push(self);
         }
         for child in &self.children {
-            child.find_all(tag, out);
+            child.find_all(tags, out);
         }
     }
 

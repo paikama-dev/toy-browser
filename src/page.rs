@@ -1,7 +1,7 @@
 //! A loaded page: the full pipeline for one URL.
 //!
 //! ```text
-//! URL -> fetch -> HTML parse -> DOM -> CSS parse -> style -> layout (cached)
+//! URL -> fetch -> HTML parse -> DOM -> fetch stylesheets -> CSS parse -> style -> layout (cached)
 //! ```
 //!
 //! A page owns all its data, so the browser can keep it and replace it when the user
@@ -12,16 +12,19 @@
 //! cached layout. It does not own the window, the scroll position, or the history: those
 //! belong to the browser shell (`browser.rs`), and they stay when the page changes.
 //!
+//! Linked stylesheets: a `<link rel=stylesheet>` asks for a CSS file. The page fetches all
+//! linked files, and joins them with the `<style>` elements in document order.
+//!
 //! Error pages: when a URL does not load, the browser still shows a page. The page is HTML
 //! that this module makes, and it goes through the same pipeline as a real page.
 //!
 //! A real browser runs this pipeline step by step while the bytes arrive. It shows the page
-//! before all files load, and it runs scripts that can change the DOM. This toy loads the
-//! full page first, then runs each stage one time.
+//! before all files load, and it runs scripts that can change the DOM. This toy loads all
+//! files first, then runs each stage one time.
 
 use crate::canvas::Fonts;
 use crate::css::{self, Stylesheet};
-use crate::html::{self, Node};
+use crate::html::{self, Node, NodeKind};
 use crate::layout::{LayoutBox, layout_document};
 use crate::net;
 use crate::style::{self, Origin, StyledNode};
@@ -35,7 +38,7 @@ pub struct Page {
     pub title: String,
     /// The DOM: the tree that the HTML parser made.
     pub document: Node,
-    /// The page CSS: the text of all `<style>` elements.
+    /// The page CSS: `<style>` elements and linked stylesheets.
     pub stylesheet: Stylesheet,
     /// The style tree. It does not change after the page loads.
     pub styled: StyledNode,
@@ -44,7 +47,8 @@ pub struct Page {
 }
 
 impl Page {
-    /// Fetches `url` and runs the pipeline. `user_agent` is the browser default stylesheet.
+    /// Fetches `url` and the stylesheets that it links to, and runs the pipeline.
+    /// `user_agent` is the browser default stylesheet.
     ///
     /// Returns an error message if the fetch of `url` fails, for example for a host that
     /// does not exist. A page with an HTTP error status (404) still loads: it is HTML too.
@@ -59,10 +63,9 @@ impl Page {
         for name in names {
             eprintln!("{name}: {}", response.headers[name]);
         }
-        // Decode the body as UTF-8 text. Bytes that are not valid UTF-8 become U+FFFD.
-        let html = response.text().into_owned();
+        let document = html::parse(&response.text());
         // `response.url` is the final URL after redirects. Relative links use it.
-        Ok(Page::from_html(response.url, &html, user_agent))
+        Ok(Page::build(response.url, document, user_agent, true))
     }
 
     /// Makes a page that shows an error message, for a URL that did not load.
@@ -77,34 +80,15 @@ impl Page {
             escape(&url.to_string()),
             escape(message)
         );
-        // The error page goes through the same pipeline as a fetched page.
-        Page::from_html(url, &html, user_agent)
+        // `fetch` is false: an error page must not start more network requests.
+        Page::build(url, html::parse(&html), user_agent, false)
     }
 
-    /// Parses `html_text` and its `<style>` elements, and makes the style tree. `url` is the
-    /// address of the page, after redirects.
-    ///
-    /// `load` uses this for a fetched page, and `error` uses it for an error page.
-    pub fn from_html(url: Url, html_text: &str, user_agent: &Stylesheet) -> Page {
-        // Parse the HTML text into a DOM tree. The parser never fails: each text gives a tree.
-        let document = html::parse(html_text);
-
-        // Join the text of all <style> elements, in document order, and parse it as one stylesheet.
-        let mut style_elements = Vec::new();
-        document.find_all("style", &mut style_elements);
-        let css_source = style_elements
-            .iter()
-            .map(|n| n.text_content())
-            .collect::<Vec<_>>()
-            .join("\n");
-        // The parser drops the rules and the declarations that are not valid. It never fails.
-        let stylesheet = css::parse(&css_source);
-        // Log the number of rules, so the reader can see how much of the page CSS the parser read.
-        eprintln!(
-            "CSS: {} rules from {} <style> elements",
-            stylesheet.rules.len(),
-            style_elements.len()
-        );
+    /// Runs the pipeline after HTML parsing. With `fetch` false, linked files are not loaded.
+    fn build(url: Url, document: Node, user_agent: &Stylesheet, fetch: bool) -> Page {
+        // All author CSS goes into one stylesheet. Its rule order is the source order.
+        let stylesheet = css::parse(&author_css(&document, &url, fetch));
+        eprintln!("CSS: {} rules", stylesheet.rules.len());
 
         // The user-agent stylesheet comes first, so the author stylesheet wins on a tie.
         let styled = style::style_tree(
@@ -143,6 +127,92 @@ impl Page {
     }
 }
 
+/// Returns the page CSS: the text of each `<style>` element and of each linked stylesheet,
+/// in document order. Document order is important: for two rules with the same specificity,
+/// the later rule wins.
+///
+/// `<link rel="stylesheet" href="site.css">` asks for a separate file. `href` is relative to
+/// the page URL. A stylesheet for another medium (`media="print"`) is not used on a screen.
+///
+/// With `fetch` false, linked stylesheets are skipped. A stylesheet that does not load
+/// (an error or a status other than 200) is skipped, and the page uses the other CSS.
+fn author_css(document: &Node, base: &Url, fetch: bool) -> String {
+    /// Where the CSS text of one `<style>` or `<link>` element comes from.
+    enum Source {
+        /// The text inside a `<style>` element.
+        Inline(String),
+        /// The index of the stylesheet in `urls`.
+        Linked(usize),
+    }
+
+    let mut elements = Vec::new();
+    document.find_all(&["style", "link"], &mut elements);
+    // `sources` keeps the document order. `urls` holds only the linked files, for the fetch.
+    let mut sources = Vec::new();
+    let mut urls = Vec::new();
+    for node in elements {
+        let NodeKind::Element(e) = &node.kind else {
+            continue;
+        };
+        if e.tag == "style" {
+            sources.push(Source::Inline(node.text_content()));
+            continue;
+        }
+        // `rel` is a list of words separated by spaces, for example "stylesheet" or
+        // "alternate stylesheet". An alternate stylesheet is off until the user picks it.
+        // Other values, for example "icon", are not CSS.
+        let is_stylesheet = e.attr("rel").is_some_and(|rel| {
+            rel.split_ascii_whitespace()
+                .any(|r| r.eq_ignore_ascii_case("stylesheet"))
+                && !rel.to_ascii_lowercase().contains("alternate")
+        });
+        // `media` names the output devices for the stylesheet, for example "screen" or "print".
+        // No `media` attribute means all devices. This check only looks for the words "all" and
+        // "screen". It does not read media features, for example `(min-width: 600px)`.
+        let for_screen = e.attr("media").is_none_or(|m| {
+            let m = m.to_ascii_lowercase();
+            m.contains("all") || m.contains("screen") || m.trim().is_empty()
+        });
+        if is_stylesheet
+            && for_screen
+            && fetch
+            && let Some(href) = e.attr("href")
+        {
+            // Resolve the relative `href` against the page URL: "site.css" on
+            // "http://a.com/x/page.html" gives "http://a.com/x/site.css".
+            match base.join(href) {
+                Ok(url) => {
+                    sources.push(Source::Linked(urls.len()));
+                    urls.push(url);
+                }
+                Err(err) => eprintln!("stylesheet {href:?}: {err}"),
+            }
+        }
+    }
+
+    // Fetch all linked stylesheets at the same time.
+    // `parallel_map` returns the results in the order of `urls`, so the indexes stay correct.
+    let responses = net::parallel_map(&urls, net::fetch);
+
+    // Join the CSS texts in document order. A failed stylesheet adds nothing.
+    let mut parts = Vec::new();
+    for source in sources {
+        match source {
+            Source::Inline(text) => parts.push(text),
+            Source::Linked(i) => match &responses[i] {
+                Ok(r) if r.status == 200 => {
+                    eprintln!("CSS {}: {} bytes", urls[i], r.bytes.len());
+                    parts.push(r.text().into_owned());
+                }
+                // A 404 page is HTML, not CSS. Do not parse it as CSS.
+                Ok(r) => eprintln!("CSS {}: status {}", urls[i], r.status),
+                Err(err) => eprintln!("CSS {}: {err}", urls[i]),
+            },
+        }
+    }
+    parts.join("\n")
+}
+
 /// Replaces the characters that have a meaning in HTML, so text shows as text.
 ///
 /// `&` must be first. Otherwise the `&` of "&lt;" would change again into "&amp;lt;".
@@ -150,4 +220,40 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Linked and inline CSS join in document order, and print and icon links are skipped.
+    // A wrong order changes which rule wins on a tie.
+    #[test]
+    fn linked_and_inline_css_in_document_order() {
+        let dir = std::env::temp_dir().join(format!("toy-browser-{}-css", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.css"), "p { color: red }").unwrap();
+        std::fs::write(dir.join("print.css"), "p { color: green }").unwrap();
+        std::fs::write(
+            dir.join("page.html"),
+            "<style>h1 { color: blue }</style>\
+             <link rel=stylesheet href=a.css>\
+             <link rel=stylesheet href=print.css media=print>\
+             <link rel=icon href=a.css>\
+             <style>em { color: gray }</style>",
+        )
+        .unwrap();
+        let url = Url::parse(&format!("file://{}", dir.join("page.html").display())).unwrap();
+        let page = Page::load(&url, &style::user_agent_stylesheet()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let selectors: Vec<String> = page
+            .stylesheet
+            .rules
+            .iter()
+            .map(|r| r.selectors[0].to_string())
+            .collect();
+        // The print stylesheet and the icon link are not used.
+        assert_eq!(selectors, vec!["h1", "p", "em"]);
+    }
 }

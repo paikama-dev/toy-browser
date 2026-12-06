@@ -218,7 +218,8 @@ impl Url {
     /// A reference with a scheme that the browser cannot load, for example `mailto:a@b.c`
     /// or `javascript:void(0)`, is an error.
     ///
-    /// The links (`<a href>`) and redirects (`Location` header) of a page use this function.
+    /// The links (`<a href>`), stylesheets (`<link href>`), and redirects (`Location`)
+    /// of a page all use this function.
     pub fn join(&self, reference: &str) -> Result<Url, String> {
         // HTML attribute values can have spaces around the URL. The URL spec removes them.
         let reference = reference.trim();

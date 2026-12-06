@@ -34,6 +34,7 @@ flowchart LR
     fetch -->|HTML text| tok
     tok -->|tokens| tree
     tree -->|style elements| css
+    fetch -->|link elements| css
     tree -->|DOM| style
     css -->|rules| style
     style -->|style tree| layout
@@ -451,3 +452,21 @@ A redirect without a fragment keeps the fragment of the request. This follows th
 `src/browser.rs` (`pending_fragment` in `shown`, `click`, and `render`), `src/net.rs` (the redirect loop), in this order.
 
 **Try:** `cargo run -- --screenshot frag.png "https://en.wikipedia.org/wiki/Web_browser#History"`
+
+### 22. Load stylesheets from link elements
+
+Most pages keep their CSS in separate files, so many pages can share one stylesheet.
+The page names such a file with `<link rel="stylesheet" href="site.css">`. The `href` is relative to the page URL.
+Before this step, the browser read only the text of `<style>` elements. Now `author_css` collects `<style>` and `<link>` elements together.
+Document order is important. For two rules with the same specificity, the later rule wins, so the CSS texts join in the order of the elements.
+The `rel` attribute is a list of words. Only "stylesheet" loads CSS. An "alternate stylesheet" is off, and an "icon" link is not CSS.
+The `media` attribute of a `<link>` names the devices for the stylesheet. This step accepts "all", "screen", or no value, and skips "print".
+A page can link many files. Each request spends most of its time waiting for the network, so the browser fetches the files at the same time.
+`net::parallel_map` runs the fetches on a small number of threads, and returns the results in the order of the input.
+A stylesheet that does not load, or that gives a status other than 200, adds nothing. The page then uses the other CSS.
+An error page does not fetch linked files.
+
+**Read:** `src/page.rs` (`build` and `author_css`), `src/net.rs` (`parallel_map`), `src/html/dom.rs` (`find_all` with
+a list of tags), in this order.
+
+**Try:** `cargo run -- --dump-css https://news.ycombinator.com`

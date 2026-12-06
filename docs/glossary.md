@@ -6,6 +6,7 @@ The terms that the code comments and the chapters use.
 - **Advance width**: the distance from the start of one glyph to the start of the next glyph.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
+- **Alternate stylesheet**: a linked stylesheet with `rel="alternate stylesheet"`. It is off until the user picks it.
 - **Anonymous box**: a block box that no element makes. Layout adds it around a run of text between blocks.
 - **Ascent**: the distance from the top of a line to its baseline.
 - **At-rule**: a CSS rule that starts with `@`, for example `@media` or `@import`.
@@ -94,12 +95,14 @@ The terms that the code comments and the chapters use.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
 - **Link**: an `<a>` element with an `href` attribute. A click on its text loads the URL in `href`.
+- **Linked stylesheet**: a CSS file that a page names with `<link rel="stylesheet" href="...">`. The browser fetches it as a separate request.
 - **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
 - **Longhand property**: a property that sets one value, for example `margin-top`.
 - **Lossless compression**: compression that keeps all the data, so the decoded data is the same as the input.
 - **Margin collapsing**: two adjacent vertical margins overlap. The gap is the larger margin, not the sum of both.
 - **Margin**: the clear space outside the border, between a box and its neighbors.
+- **media attribute**: the attribute of `<link>` and `<style>` that names the devices for a stylesheet, for example `screen` or `print`.
 - **Modifier key**: a key that changes the meaning of other keys: Cmd, Shift, Option, or Control.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Opacity**: how much a color covers the pixels below it, from 0 (invisible) to 255 (full cover).
@@ -108,6 +111,7 @@ The terms that the code comments and the chapters use.
 - **Page coordinates**: a position from the top-left corner of the page. It does not change when the page scrolls.
 - **Paint order**: the order of the drawing commands. A later command draws over an earlier one.
 - **Paint**: the stage that changes the layout tree into drawing commands and runs them on the canvas.
+- **Parallel fetch**: two or more requests at the same time. The browser waits for all of them together, not one after the other.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
 - **Percent-encoding**: writing a byte as '%' and two hex digits, for example `%20` for a space.
 - **Physical pixel**: one dot of the display.
@@ -122,6 +126,7 @@ The terms that the code comments and the chapters use.
 - **Raw text element**: an element whose content is not HTML, for example `<script>` or `<style>`. A `<` in it does not start a tag.
 - **Redirect**: a response with status 301, 302, 303, 307, or 308. It tells the browser to load the URL in the `Location` header.
 - **Redraw request**: a request to the operating system for a new frame. The system sends `RedrawRequested` when it is time to draw.
+- **rel attribute**: the attribute of `<link>` that tells what the linked file is, for example `stylesheet` or `icon`.
 - **Relative reference**: a URL without some of its parts, for example `/about` or `img/logo.png`.
 - **Reload**: loading the current page again from the network.
 - **rem**: a unit equal to the font size of the root element, 16px by default.
@@ -168,3 +173,4 @@ The terms that the code comments and the chapters use.
 - **Whitespace collapsing**: showing each run of spaces, tabs, and line breaks as one space.
 - **Window coordinates**: a position from the top-left corner of the window. The mouse position uses them.
 - **Window surface**: the rectangle of pixels that a window shows. The program writes the pixels and presents them.
+- **Worker thread**: a thread that takes the next item from a shared list until no items are left.

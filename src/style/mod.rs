@@ -21,8 +21,8 @@
 //!    take inherited properties from the parent (see `computed.rs`).
 //!
 //! An "origin" is the source of a stylesheet. The user agent (the browser) has a default
-//! stylesheet, `ua.css`. The author (the page) has `<style>` elements and `style` attributes.
-//! The author origin wins, so a page can change every browser default.
+//! stylesheet, `ua.css`. The author (the page) has `<style>` elements, linked stylesheets, and
+//! `style` attributes. The author origin wins, so a page can change every browser default.
 //!
 //! "Specificity" measures how exact a selector is. It is three numbers: the count of ids, the
 //! count of classes, and the count of tags. `p.intro` is (0,1,1) and `#main` is (1,0,0).

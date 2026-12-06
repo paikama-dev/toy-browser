@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! Url ──> fetch ──> connect (TCP) ──> [TLS] ──> send request ──> read response ──> Response
-//!                                                                  (status, headers, bytes)
+//!                                                                 (status, headers, bytes)
 //! ```
 //!
 //! TCP. The Transmission Control Protocol gives a reliable stream of bytes between two
@@ -57,6 +57,10 @@
 //! Timeouts. A server can stop and send nothing. Without a limit, the browser waits for
 //! a very long time. So each connect, read, and write has a timeout.
 //!
+//! Parallel fetches. A page can need many stylesheets and images. Most of the time of
+//! a request is a wait for the network, so the browser sends many requests at the same
+//! time. A limit on the number of threads stops a large page from using too many.
+//!
 //! File URLs. A `file://` URL has no server. The browser reads the file from the local
 //! disk, and the result looks like an HTTP response with status 200.
 
@@ -65,12 +69,17 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::url::{Scheme, Url};
 
 /// The browser stops after this number of redirects, so a redirect loop cannot run forever.
 const MAX_REDIRECTS: usize = 10;
+
+/// The most requests that `parallel_map` sends at the same time. Browsers use a limit of
+/// about 6 connections for each server.
+const MAX_PARALLEL: usize = 8;
 
 /// How long to wait for a connection, and for each read and write.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -129,6 +138,65 @@ pub fn fetch(url: &Url) -> Result<Response, String> {
         url = next;
     }
     Err(format!("more than {MAX_REDIRECTS} redirects"))
+}
+
+/// Calls `f` for each item, on at most `MAX_PARALLEL` threads. Returns the results in the
+/// order of `items`. If `f` panics, the result for that item is an error.
+///
+/// A page can need many other files: stylesheets and images. Each request spends most of
+/// its time waiting for the network, so browsers send them in parallel. But a page with
+/// 2000 images must not start 2000 threads and connections. Each worker thread takes the
+/// next item until no items are left.
+///
+/// ```text
+/// items:    [a, b, c, d, e]
+/// worker 1: a, d            (each worker takes the next free index)
+/// worker 2: b, c, e
+/// result:   [f(a), f(b), f(c), f(d), f(e)]   (sorted back into item order)
+/// ```
+pub fn parallel_map<T, R, F>(items: &[T], f: F) -> Vec<Result<R, String>>
+where
+    T: Sync,
+    R: Send,
+    F: Fn(&T) -> Result<R, String> + Sync,
+{
+    // The index of the next item that no worker took yet. All workers share it.
+    let next = AtomicUsize::new(0);
+    // `thread::scope` waits for all its threads before it returns. So the threads can
+    // borrow `items`, `f`, and `next` from this stack frame.
+    let mut results: Vec<(usize, Result<R, String>)> = std::thread::scope(|scope| {
+        // Start no more workers than items: 3 images need only 3 threads.
+        let workers: Vec<_> = (0..MAX_PARALLEL.min(items.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        // `fetch_add` returns the old value and adds 1 in one atomic step.
+                        // So two workers never get the same index. `Relaxed` is enough,
+                        // because only the counter itself must be atomic.
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            break done;
+                        };
+                        // A bug in a decoder must not stop the browser.
+                        let result =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(item)))
+                                .unwrap_or_else(|_| Err("worker thread panicked".to_string()));
+                        // Keep the index with the result, to restore the order later.
+                        done.push((i, result));
+                    }
+                })
+            })
+            .collect();
+        // Wait for each worker and collect the results of all of them.
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("a worker catches panics"))
+            .collect()
+    });
+    // The workers finish in any order. Sort by index to match the order of `items`.
+    results.sort_by_key(|(i, _)| *i);
+    results.into_iter().map(|(_, r)| r).collect()
 }
 
 /// Loads one URL, with no redirects. Selects the loader from the scheme.
@@ -420,5 +488,17 @@ mod tests {
                    \r\n\
                    2\r\nok\r\n0\r\n\r\n";
         assert_eq!(parse_response(&test_url(), raw).unwrap().text(), "ok");
+    }
+
+    // The results come back in the order of the items, although the threads finish in
+    // any order.
+    #[test]
+    fn parallel_map_keeps_the_order() {
+        let items: Vec<u32> = (0..100).collect();
+        let doubled: Vec<u32> = parallel_map(&items, |i| Ok(i * 2))
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(doubled, (0..100).map(|i| i * 2).collect::<Vec<_>>());
     }
 }
