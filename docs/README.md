@@ -20,10 +20,12 @@ The diagram shows the stages that exist at this commit.
 flowchart LR
     url["URL"]
     fetch["fetch: HTTP, HTTPS"]
+    tok["HTML tokenizer"]
     canvas["canvas: pixels"]
     window["window"]
     url --> fetch
-    fetch -->|body text| canvas
+    fetch -->|HTML text| tok
+    tok -->|text tokens| canvas
     canvas -->|frame| window
 ```
 
@@ -145,3 +147,23 @@ So the connect step and each write now also have a timeout of 10 seconds.
 and `fetch_file`), in this order.
 
 **Try:** `printf '<p>Hello</p>' > "/tmp/my page.html"`, then `cargo run -- "file:///tmp/my page.html"`
+
+### 07. Tokenize HTML and show the page text without tags
+
+The window still shows the raw HTML, with all its tags.
+To find the text, the browser must first read the HTML syntax.
+The tokenizer does this step. It reads the characters and makes a flat list of tokens.
+A token is a start tag, an end tag, a run of text, a comment, or the doctype.
+A start tag has a name and attributes, for example `<a href="/">`.
+Text can contain character references, for example `&amp;` or `&#38;`.
+The tokenizer replaces them with their characters.
+The content of `<script>` and `<style>` is code, not HTML, so a `<` in it does not start a tag.
+The tokenizer never fails. A `<` that does not start a tag is text.
+In this step, `main.rs` keeps the text tokens and skips the content of `<script>`, `<style>`, and `<title>`.
+The list of tokens does not show which element contains which, so the lines are the lines of the source.
+The HTML specification defines the tokenizer as a state machine with about 80 states. This one is smaller.
+
+**Read:** `src/html/tokenizer.rs` (the `Token` type, `tokenize`, and character references), `src/main.rs`
+(`text_without_tags`), in this order.
+
+**Try:** `cargo run -- https://example.com`

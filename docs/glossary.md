@@ -6,18 +6,21 @@ The terms that the code comments and the chapters use.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
 - **Ascent**: the distance from the top of a line to its baseline.
+- **Attribute**: a `name=value` pair in a start tag, for example `href="/about"` in `<a href="/about">`.
 - **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
 - **Certificate**: a signed document that connects a host name to a public key.
 - **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
+- **Character reference**: a way to write a character in HTML text, for example `&amp;` for "&" or `&#60;` for "<".
 - **Chunk extension**: text after ';' on a chunk length line. This browser ignores it.
 - **Chunk**: one part of a chunked body.
 - **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
 - **Coverage**: how much of a pixel is inside a glyph, from 0 (empty) to 255 (full ink).
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
+- **Doctype**: the `<!doctype html>` line at the start of a page. It tells the browser that the page uses modern HTML.
 - **Dot segment**: a path segment "." (this directory) or ".." (the parent directory).
 - **Event loop**: a loop that waits for an event, handles it, and waits again. Each GUI program has one.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
@@ -28,6 +31,8 @@ The terms that the code comments and the chapters use.
 - **Header**: one `Name: value` line in a request or a response. Header names are not case-sensitive.
 - **Host header**: the request header that names the host (and a port that is not the default). One server can serve many sites.
 - **Host**: the name or the IP address of the server, for example `example.com`.
+- **HTML comment**: text between `<!--` and `-->`. The browser does not show it.
+- **HTML**: the Hypertext Markup Language. It marks the parts of a page with tags, for example `<p>Hello</p>`.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
 - **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
@@ -42,6 +47,7 @@ The terms that the code comments and the chapters use.
 - **Port**: a number from 0 to 65535 that selects one program on the server. The default port of `http` is 80.
 - **Query**: the part of a URL after '?' that gives parameters, for example `?q=rust`.
 - **Rasterize**: to change the outlines of a glyph into pixels.
+- **Raw text element**: an element whose content is not HTML, for example `<script>` or `<style>`. A `<` in it does not start a tag.
 - **Redirect**: a response with status 301, 302, 303, 307, or 308. It tells the browser to load the URL in the `Location` header.
 - **Redraw request**: a request to the operating system for a new frame. The system sends `RedrawRequested` when it is time to draw.
 - **Relative reference**: a URL without some of its parts, for example `/about` or `img/logo.png`.
@@ -50,10 +56,13 @@ The terms that the code comments and the chapters use.
 - **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
 - **Status code**: the number in the status line. 2xx is success, 3xx is a redirect, 4xx and 5xx are errors.
 - **Status line**: the first line of an HTTP response, for example `HTTP/1.1 200 OK`.
+- **Tag**: a name in angle brackets. A start tag (`<p>`) opens an element, and an end tag (`</p>`) closes it.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
 - **Timeout**: a time limit for a network step. A step that takes longer fails with an error.
 - **TLS handshake**: the first messages of a TLS connection. The server sends its certificate, and both sides agree on keys.
 - **TLS**: Transport Layer Security. It encrypts the bytes of a connection and checks the identity of the server.
+- **Token**: one unit of HTML syntax: a start tag, an end tag, a run of text, a comment, or a doctype.
+- **Tokenizer**: the first step of HTML parsing. It changes the characters of a page into a flat list of tokens.
 - **U+FFFD**: the replacement character. It takes the place of bytes that are not valid UTF-8.
 - **URL**: the address of a resource, for example `http://example.com:8080/a.html?q=1`.
 - **User info**: a user name and a password before an '@' in the authority, for example `user:pw@`.
