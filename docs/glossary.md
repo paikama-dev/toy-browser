@@ -16,8 +16,10 @@ The terms that the code comments and the chapters use.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Block element**: an element that starts on a new line, for example `<p>`, `<div>`, or `<li>`.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
+- **Border box**: the content area plus the padding and the border of a box. The background fills it.
 - **Border**: the line around the padding of a box. It has a width on each side.
 - **Box model**: the four nested areas of a box: the content area, the padding, the border, and the margin.
+- **Canvas background**: the color of the area outside all boxes. It comes from `<html>`, or else from `<body>`.
 - **Cascade order**: the sort order of declarations: importance, origin, specificity, then source order.
 - **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
 - **Certificate**: a signed document that connects a host name to a public key.
@@ -26,6 +28,7 @@ The terms that the code comments and the chapters use.
 - **Chunk extension**: text after ';' on a chunk length line. This browser ignores it.
 - **Chunk**: one part of a chunked body.
 - **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
+- **Clipping**: not drawing the parts of a shape that are outside the canvas.
 - **Combinator**: the link between two compound selectors. A space means "inside", and `>` means "direct child".
 - **Compound selector**: the conditions on one element, for example `p.intro` (tag `p` and class `intro`).
 - **Computed value**: the value of a property after the browser computes it, for example `32px` for `2em`.
@@ -133,6 +136,7 @@ The terms that the code comments and the chapters use.
 - **Tokenizer**: the first step of HTML parsing. It changes the characters of a page into a flat list of tokens.
 - **Tree builder**: the second step of HTML parsing. It reads the tokens and makes the DOM tree.
 - **U+FFFD**: the replacement character. It takes the place of bytes that are not valid UTF-8.
+- **Underline**: a line below the text, from `text-decoration: underline`. Paint draws it as a thin rectangle.
 - **URL**: the address of a resource, for example `http://example.com:8080/a.html?q=1`.
 - **User info**: a user name and a password before an '@' in the authority, for example `user:pw@`.
 - **User-agent stylesheet**: the default stylesheet of the browser. It makes `<p>` a block and hides `<head>`.

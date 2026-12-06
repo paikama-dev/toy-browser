@@ -80,6 +80,8 @@ fn layout_block(node: &StyledNode, container: Rect, top: f32, fonts: &mut Fonts)
     b.padding.bottom = resolve(style.padding[2], cw);
     b.border.top = style.border_width[0];
     b.border.bottom = style.border_width[2];
+    b.background = style.background_color;
+    b.border_color = style.border_color;
 
     b.content.x = container.x + b.margin.left + b.border.left + b.padding.left;
     b.content.y = top + b.margin.top + b.border.top + b.padding.top;

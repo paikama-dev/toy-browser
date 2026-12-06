@@ -1,17 +1,21 @@
 //! Drawing into pixels.
 //!
 //! The window shows a grid of pixels. Each pixel is one `u32` in the format
-//! `0x00RRGGBB`. This module draws text into that grid.
+//! `0x00RRGGBB`. This module fills rectangles and draws text into that grid.
 //! All later stages (layout, paint) end here.
 //!
 //! ```text
-//! draw_text   (positions in device pixels, as f32)
-//!    -> Canvas.pixels   (width * height colors, row by row)
+//! fill_rect / draw_text   (positions in device pixels, as f32)
+//!        -> Canvas.pixels   (width * height colors, row by row)
 //! ```
 //!
 //! Pixel grid. The pixels are in one `Vec`, row by row from the top-left corner. The
 //! pixel at column `x` and row `y` is at index `y * width + x`. The y axis goes down:
 //! row 0 is the top of the window.
+//!
+//! Rectangles. Backgrounds and borders are filled rectangles. A rectangle edge can fall
+//! between two pixels, so the edges are rounded to whole pixels. Parts outside the
+//! canvas are clipped (not drawn).
 //!
 //! Text drawing has two steps:
 //! 1. The rasterizer (`fontdue`) turns one character into a small bitmap of
@@ -183,6 +187,36 @@ impl Canvas {
         self.pixels.fill(color);
     }
 
+    /// Fills a rectangle. Parts outside the canvas are clipped.
+    /// `opacity` 255 covers the pixels below. A lower value mixes the color with them.
+    ///
+    /// `(x, y)` is the top-left corner and `w`, `h` the size, all in device pixels.
+    pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color, opacity: u8) {
+        // Round the edges, not the size. Then two rectangles that touch do not overlap or leave a gap.
+        // Clamp each edge to the canvas: below 0 becomes 0, past the end becomes the width
+        // or height. This is the clipping.
+        let clamp_x = |v: f32| (v.round().max(0.0) as usize).min(self.width);
+        let clamp_y = |v: f32| (v.round().max(0.0) as usize).min(self.height);
+        // `x0..x1` and `y0..y1` are half-open ranges: they include `x0` but not `x1`.
+        let (x0, x1) = (clamp_x(x), clamp_x(x + w));
+        let (y0, y1) = (clamp_y(y), clamp_y(y + h));
+        if x1 <= x0 || y1 <= y0 {
+            return; // Empty, negative, or outside the canvas.
+        }
+        for row in y0..y1 {
+            // One row of the rectangle is one run of adjacent pixels in the `Vec`.
+            let pixels = &mut self.pixels[row * self.width + x0..row * self.width + x1];
+            // An opaque fill needs no blending, so use the fast `fill`.
+            if opacity == 255 {
+                pixels.fill(color);
+            } else {
+                for p in pixels {
+                    *p = blend(*p, color, opacity);
+                }
+            }
+        }
+    }
+
     /// Draws one line of text. `(x, y)` is the top-left corner of the line box.
     ///
     /// `size` is the font size in device pixels. `opacity` multiplies the coverage of
@@ -293,5 +327,26 @@ mod tests {
         assert_eq!(blend(WHITE, BLACK, 0), WHITE);
         assert_eq!(blend(WHITE, BLACK, 255), BLACK);
         assert_eq!(blend(0x00FF_0000, 0x0000_00FF, 51), 0x00CC_0033);
+    }
+
+    // A rectangle partly outside the canvas draws only its visible pixels, and a
+    // half-opaque fill mixes with the white below.
+    #[test]
+    fn fill_rect_clips_and_blends() {
+        let mut c = Canvas::new(4, 4);
+        c.fill_rect(-2.0, 2.0, 4.0, 10.0, BLACK, 255);
+        let black: Vec<usize> = (0..16).filter(|&i| c.pixels[i] == BLACK).collect();
+        assert_eq!(black, vec![8, 9, 12, 13]);
+
+        c.fill_rect(3.0, 0.0, 1.0, 1.0, BLACK, 128);
+        assert_eq!(c.pixels[3], 0x007F_7F7F);
+    }
+    // A negative width or height draws nothing and does not panic.
+    #[test]
+    fn fill_rect_with_negative_size_draws_nothing() {
+        let mut c = Canvas::new(4, 4);
+        c.fill_rect(3.0, 0.0, -2.0, 2.0, BLACK, 255);
+        c.fill_rect(0.0, 3.0, 2.0, -2.0, BLACK, 255);
+        assert!(c.pixels.iter().all(|&p| p == WHITE));
     }
 }

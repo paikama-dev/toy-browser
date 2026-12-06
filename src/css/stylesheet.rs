@@ -175,6 +175,30 @@ pub struct Color {
     pub a: u8,
 }
 
+impl Color {
+    /// Opaque black. The initial value of the `color` property.
+    pub const BLACK: Color = Color {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 255,
+    };
+    /// Opaque white. The default page background.
+    pub const WHITE: Color = Color {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 255,
+    };
+    /// A color that does not show. The initial value of `background-color`.
+    pub const TRANSPARENT: Color = Color {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 0,
+    };
+}
+
 // Display: print the stylesheet as CSS text again. `--dump-css` uses this.
 
 /// Prints each rule, one after the other.

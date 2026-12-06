@@ -17,7 +17,7 @@
 //!
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
 //! screenshots to PNG files, style (matching, cascade, inheritance, computed values), layout
-//! (block and inline), paint (display list of colored text).
+//! (block and inline), paint (display list: backgrounds, borders, colored text, underlines).
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses

@@ -546,7 +546,7 @@ mod tests {
             |t| {
                 assert_eq!(
                     by_id(t, "a").unwrap().background_color,
-                    computed::TRANSPARENT
+                    css::Color::TRANSPARENT
                 )
             },
         );

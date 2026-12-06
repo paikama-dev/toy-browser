@@ -338,3 +338,22 @@ Text below the window is not drawn. There is no scrolling yet.
 `draw_text`), `src/layout/inline.rs` (the fragment color), in this order.
 
 **Try:** `cargo run -- --dump-paint https://example.com`
+
+### 16. Paint backgrounds, borders, and underlines
+
+The page now has colors for text, but boxes still have no backgrounds and no borders.
+This step adds a second drawing command: fill a rectangle with one color.
+Backgrounds, borders, and underlines are all filled rectangles.
+For each box, paint adds the background first, then the four borders, then the text, then the child boxes.
+A later command draws over an earlier one, so the text shows on top of its background.
+The background fills the border box: the content area plus the padding and the border.
+Each border side is one rectangle. The top and bottom sides cover the full width, and the left and right sides cover the full height.
+An underline is a thin rectangle a little below the baseline, so layout now keeps the baseline of each fragment.
+The area outside all boxes also needs a color, the canvas background.
+CSS takes it from the `<html>` element, or else from `<body>`. So `body { background: navy }` colors the full window.
+`Canvas::fill_rect` rounds the edges to whole pixels, clips the parts outside the canvas, and blends a color that is not opaque.
+
+**Read:** `src/paint.rs` (`paint_box` and `canvas_background`), `src/canvas.rs` (`fill_rect`), `src/layout/mod.rs`
+(the paint data in `LayoutBox` and `Fragment`), in this order.
+
+**Try:** `cargo run -- --dump-paint https://example.com`, then `cargo run -- --screenshot /tmp/page.png https://example.com`

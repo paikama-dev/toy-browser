@@ -121,21 +121,6 @@ pub struct ComputedStyle {
     pub max_width: Length,
 }
 
-/// Opaque black: the initial value of `color`.
-pub const BLACK: Color = Color {
-    r: 0,
-    g: 0,
-    b: 0,
-    a: 255,
-};
-/// Fully transparent black (alpha 0): the initial value of `background-color`.
-pub const TRANSPARENT: Color = Color {
-    r: 0,
-    g: 0,
-    b: 0,
-    a: 0,
-};
-
 /// The font size of the root element. `rem` units use it.
 ///
 /// 16px is the default font size of all major browsers.
@@ -147,7 +132,7 @@ impl Default for ComputedStyle {
     /// A property gets its initial value when it is not inherited and no rule sets it.
     fn default() -> Self {
         ComputedStyle {
-            color: BLACK,
+            color: Color::BLACK,
             font_size: ROOT_FONT_SIZE,
             bold: false,
             italic: false,
@@ -157,11 +142,11 @@ impl Default for ComputedStyle {
             // The initial value of `display` is `inline`. The user-agent stylesheet makes
             // `<div>`, `<p>`, and the other block elements `block`.
             display: Display::Inline,
-            background_color: TRANSPARENT,
+            background_color: Color::TRANSPARENT,
             margin: [Length::Px(0.0); 4],
             padding: [Length::Px(0.0); 4],
             border_width: [0.0; 4],
-            border_color: [BLACK; 4],
+            border_color: [Color::BLACK; 4],
             width: Length::Auto,
             height: Length::Auto,
             max_width: Length::Auto,
@@ -288,7 +273,7 @@ fn expand_unchecked(decl: &Declaration) -> Vec<(String, Vec<Value>)> {
                 .iter()
                 .find(|v| matches!(v, Value::Color(_)))
                 .cloned()
-                .unwrap_or(Value::Color(TRANSPARENT));
+                .unwrap_or(Value::Color(Color::TRANSPARENT));
             vec![("background-color".to_string(), vec![color])]
         }
         "font" => expand_font(values),

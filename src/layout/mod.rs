@@ -54,9 +54,10 @@
 //! ```
 //!
 //! The content area holds the text and the child boxes. The padding is space between the
-//! content and the border. The border is a line around the padding. The margin is clear
-//! space outside the border, between this box and its neighbors. A `LayoutBox` keeps the
-//! content rectangle and the size of the other three edges on each side.
+//! content and the border; the background color fills it. The border is a line around the
+//! padding. The margin is clear space outside the border, between this box and its
+//! neighbors. A `LayoutBox` keeps the content rectangle and the size of the other three
+//! edges on each side.
 //!
 //! Percentages: `width: 50%` is half of the container width. A percentage margin or padding
 //! is also relative to the container width, also for the top and bottom edges. `resolve` in
@@ -130,6 +131,10 @@ pub struct LayoutBox {
     pub children: Vec<LayoutBox>,
     /// Only anonymous boxes have lines.
     pub lines: Vec<Line>,
+    /// Paint data from the style: the background fills the border box.
+    pub background: Color,
+    /// One color for each side: top, right, bottom, left.
+    pub border_color: [Color; 4],
 }
 
 /// One line of inline content.
@@ -156,10 +161,14 @@ pub struct Fragment {
     pub y: f32,
     /// The width of the text, from the advance widths of its glyphs.
     pub width: f32,
+    /// The y position of the baseline: the line that the letters sit on.
+    pub baseline: f32,
     /// The font face and size of the text.
     pub font: FontStyle,
     /// The text color.
     pub color: Color,
+    /// True for `text-decoration: underline`. Paint draws a line below the text.
+    pub underline: bool,
 }
 
 /// The font properties that change glyph shapes and widths.
@@ -178,7 +187,7 @@ pub struct FontStyle {
 
 impl LayoutBox {
     /// Makes an empty box of the kind `kind`, at `(0, 0)`, with no size and no edges.
-    /// The caller sets the other fields.
+    /// The background is transparent. The caller sets the other fields.
     fn new(kind: BoxKind) -> LayoutBox {
         LayoutBox {
             kind,
@@ -188,12 +197,14 @@ impl LayoutBox {
             margin: Edges::default(),
             children: Vec::new(),
             lines: Vec::new(),
+            background: Color::TRANSPARENT,
+            border_color: [Color::BLACK; 4],
         }
     }
 
     /// The content area plus the padding and border.
     ///
-    /// Block layout puts the next sibling box below the bottom edge of this rectangle.
+    /// Paint fills this rectangle with the background, and draws the borders at its edges.
     pub fn border_box(&self) -> Rect {
         let c = self.content;
         let (p, b) = (self.padding, self.border);

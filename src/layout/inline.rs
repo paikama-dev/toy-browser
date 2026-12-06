@@ -190,8 +190,8 @@ impl LineBuilder<'_> {
 
     /// Places one word. If `wrap` is true and the word does not fit, it goes to a new line.
     ///
-    /// The word gets an x position relative to the line start. Its y position is set when the
-    /// line is finished.
+    /// The word gets an x position relative to the line start. Its y position and baseline
+    /// are set when the line is finished.
     fn add_word(&mut self, word: &str, style: &ComputedStyle, wrap: bool) {
         let font = font_style(style);
         // Measure the word: the sum of the advance widths of its glyphs at this size.
@@ -218,8 +218,10 @@ impl LineBuilder<'_> {
                 x: self.cursor,
                 y: 0.0, // Set when the line is finished.
                 width,
+                baseline: 0.0, // Set when the line is finished.
                 font,
                 color: style.color,
+                underline: style.underline,
             },
             space_before: space > 0.0,
         });
@@ -282,9 +284,14 @@ impl LineBuilder<'_> {
             // The baseline is `ascent` below the line top. The word's top is its own ascent
             // above the baseline, so a small word starts lower than a big word.
             f.y = self.line_top + ascent - face.ascent(f.font.size);
+            f.baseline = self.line_top + ascent;
             match fragments.last_mut() {
                 // Join words with the same font and color. Then there are fewer fragments to draw.
-                Some(last) if last.font == f.font && last.color == f.color => {
+                Some(last)
+                    if last.font == f.font
+                        && last.color == f.color
+                        && last.underline == f.underline =>
+                {
                     if word.space_before {
                         last.text.push(' ');
                     }
