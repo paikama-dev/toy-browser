@@ -16,15 +16,16 @@
 //! ```
 //!
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
-//! screenshots to PNG files. The window shows the visible text.
+//! screenshots to PNG files, style (selector matching, display). The window shows the visible text.
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
 //! many processes for security and the GPU for drawing. This toy has no JavaScript.
 //!
-//! Usage: `browser [--dump-dom] [--dump-css] [--screenshot PATH] [URL]`
+//! Usage: `browser [--dump-dom] [--dump-css] [--dump-style] [--screenshot PATH] [URL]`
 //! - `--dump-dom` prints the DOM tree and does not open a window.
 //! - `--dump-css` prints the parsed CSS rules and does not open a window.
+//! - `--dump-style` prints the style tree and does not open a window.
 //! - `--screenshot PATH` renders one frame to a PNG file and does not open a window.
 //! - Without an option, the browser opens a window that shows the visible text of the page.
 //! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps
@@ -36,6 +37,7 @@ mod css;
 mod html;
 mod net;
 mod screenshot;
+mod style;
 mod url;
 
 use winit::event_loop::EventLoop;
@@ -63,6 +65,7 @@ fn main() {
 fn run() -> Result<(), String> {
     let mut dump_dom = false;
     let mut dump_css = false;
+    let mut dump_style = false;
     let mut screenshot_path = None;
     let mut input = None;
     // Read the options. `skip(1)` drops the program name. An option that takes a value
@@ -72,6 +75,7 @@ fn run() -> Result<(), String> {
         match arg.as_str() {
             "--dump-dom" => dump_dom = true,
             "--dump-css" => dump_css = true,
+            "--dump-style" => dump_style = true,
             "--screenshot" => {
                 screenshot_path = Some(args.next().ok_or("--screenshot needs a file path")?);
             }
@@ -116,6 +120,15 @@ fn run() -> Result<(), String> {
         style_elements.len()
     );
 
+    // The user agent stylesheet holds the default styles of the browser, for example
+    // `display: block` for `<div>` and `display: none` for `<head>`.
+    let user_agent = style::user_agent_stylesheet();
+    // Match, cascade, and compute the style of each node. The page CSS comes after the
+    // user-agent CSS, so a page rule wins.
+    let styled = style::style_tree(&document, &[&user_agent, &stylesheet]);
+    // The window and the screenshot show the text of the style tree.
+    let visible_text = styled.visible_text();
+
     // Dump mode: print the output of each requested stage as text, and do not open a window.
     if dump_dom {
         print!("{}", document.dump());
@@ -123,7 +136,10 @@ fn run() -> Result<(), String> {
     if dump_css {
         print!("{stylesheet}");
     }
-    if dump_dom || dump_css {
+    if dump_style {
+        print!("{}", styled.dump());
+    }
+    if dump_dom || dump_css || dump_style {
         return Ok(());
     }
 
@@ -137,14 +153,7 @@ fn run() -> Result<(), String> {
         // The canvas size is in device pixels: the window size in CSS pixels times the scale.
         let width = (app::WINDOW_WIDTH as f32 * SCREENSHOT_SCALE) as usize;
         let height = (app::WINDOW_HEIGHT as f32 * SCREENSHOT_SCALE) as usize;
-        // Draw the visible text as the window does, but at `SCREENSHOT_SCALE`.
-        let canvas = app::render(
-            &mut font,
-            &document.visible_text(),
-            width,
-            height,
-            SCREENSHOT_SCALE,
-        );
+        let canvas = app::render(&mut font, &visible_text, width, height, SCREENSHOT_SCALE);
         screenshot::save_png(&canvas, &path)?;
         eprintln!("saved {width}x{height} screenshot to {path}");
         return Ok(());
@@ -154,7 +163,7 @@ fn run() -> Result<(), String> {
     let title = document.title().unwrap_or_else(|| response.url.to_string());
     // Window mode: hand control to the winit event loop. `run_app` returns only when the
     // window closes. Until then, winit calls the methods of `app` for each event.
-    let mut app = app::App::new(title, document.visible_text(), font);
+    let mut app = app::App::new(title, visible_text, font);
 
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     event_loop.run_app(&mut app).map_err(|e| e.to_string())

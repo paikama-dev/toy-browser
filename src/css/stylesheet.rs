@@ -21,9 +21,8 @@
 //!
 //! Colors. A `Color` has four 8-bit channels: red, green, blue, and alpha.
 //!
-//! The data model has no link to the DOM. In this step, the browser parses the rules and prints them
-//! with `--dump-css`, but it does not apply them to the page.
-//! A real browser stores much more: at-rules, media queries,
+//! The data model has no link to the DOM. The style stage (`style/`) matches selectors to elements and
+//! turns values into computed values. A real browser stores much more: at-rules, media queries,
 //! the source position of each rule, and an index of rules by id, class, and tag for fast matching.
 
 use std::fmt;

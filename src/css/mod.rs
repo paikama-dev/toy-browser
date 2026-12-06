@@ -14,8 +14,7 @@
 //! The parser (`parser.rs`) reads the text. The data model (`stylesheet.rs`) holds the result. This stage
 //! does not know about the DOM tree.
 //!
-//! In this step, the browser parses the CSS and prints it with `--dump-css`. It does not use the rules
-//! to draw the page.
+//! The style stage (`style/`) matches the rules of the stylesheet to the elements of the DOM tree.
 //!
 //! A real browser first splits CSS into tokens with the algorithm of the CSS Syntax specification. Then it
 //! parses each property value with the grammar of that property. This toy reads the characters directly,
@@ -26,5 +25,6 @@ mod parser;
 // The CSS data model: stylesheet, rule, selector, declaration, and value.
 mod stylesheet;
 
-// The public item of the CSS stage. `main.rs` uses it to parse the text of the `<style>` elements.
+// The public items of the CSS stage. The style stage uses them to match rules and read values.
 pub use parser::parse;
+pub use stylesheet::{Combinator, Compound, Selector, Stylesheet, Value};

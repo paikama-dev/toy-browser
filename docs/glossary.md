@@ -8,11 +8,13 @@ The terms that the code comments and the chapters use.
 - **Ascent**: the distance from the top of a line to its baseline.
 - **At-rule**: a CSS rule that starts with `@`, for example `@media` or `@import`.
 - **Attribute**: a `name=value` pair in a start tag, for example `href="/about"` in `<a href="/about">`.
+- **Author stylesheet**: the CSS of the page, for example the content of its `<style>` elements.
 - **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Block element**: an element that starts on a new line, for example `<p>`, `<div>`, or `<li>`.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
+- **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
 - **Certificate**: a signed document that connects a host name to a public key.
 - **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
 - **Character reference**: a way to write a character in HTML text, for example `&amp;` for "&" or `&#60;` for "<".
@@ -21,10 +23,12 @@ The terms that the code comments and the chapters use.
 - **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
 - **Combinator**: the link between two compound selectors. A space means "inside", and `>` means "direct child".
 - **Compound selector**: the conditions on one element, for example `p.intro` (tag `p` and class `intro`).
+- **Computed value**: the value of a property after the browser computes it, for example `32px` for `2em`.
 - **Coverage**: how much of a pixel is inside a glyph, from 0 (empty) to 255 (full ink).
 - **CSS**: Cascading Style Sheets. The language that tells the browser how each element looks.
 - **Declaration**: one `property: value` pair in a rule, for example `margin: 0 8px`.
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
+- **display**: the CSS property that tells how an element takes part in layout: `block`, `inline`, or `none`.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
 - **Doctype**: the `<!doctype html>` line at the start of a page. It tells the browser that the page uses modern HTML.
 - **Document order**: the order of the start tags in the source. A node comes before its children.
@@ -46,6 +50,8 @@ The terms that the code comments and the chapters use.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
 - **Implied end tag**: an end tag that the author can leave out, for example `</li>` before the next `<li>`.
 - **`!important`**: a mark at the end of a declaration. It makes the declaration win over normal declarations.
+- **Initial value**: the value of a property when no rule sets it, for example `inline` for `display`.
+- **Inline element**: an element that flows in a line with text, for example `<span>`, `<a>`, or `<b>`.
 - **Insertion mode**: the state of the tree builder. It tells where in the page the builder is, for example "in head".
 - **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
 - **Line height**: the distance from one baseline to the next.
@@ -73,12 +79,16 @@ The terms that the code comments and the chapters use.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
 - **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
 - **Screenshot**: an image file of one frame. This browser draws it without a window.
+- **Selector matching**: the test that tells if a selector applies to an element.
 - **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
 - **Specificity**: three numbers (ids, classes, tags) that measure how exact a selector is. `#main` is (1,0,0).
+- **Specified value**: the value of a property after the cascade, before the browser computes it.
 - **Stack of open elements**: the elements that the tree builder opened and did not close.
 - **Status code**: the number in the status line. 2xx is success, 3xx is a redirect, 4xx and 5xx are errors.
 - **Status line**: the first line of an HTTP response, for example `HTTP/1.1 200 OK`.
 - **stdout and stderr**: the two output streams of a program. The browser writes dumps to stdout and log lines to stderr.
+- **Style**: the stage that finds the value of each CSS property for each node of the DOM.
+- **Style tree**: the tree of nodes with their computed styles. Nodes with `display: none` are not in it.
 - **Stylesheet**: a list of CSS rules, for example the content of a `<style>` element.
 - **Tag**: a name in angle brackets. A start tag (`<p>`) opens an element, and an end tag (`</p>`) closes it.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
@@ -92,6 +102,7 @@ The terms that the code comments and the chapters use.
 - **U+FFFD**: the replacement character. It takes the place of bytes that are not valid UTF-8.
 - **URL**: the address of a resource, for example `http://example.com:8080/a.html?q=1`.
 - **User info**: a user name and a password before an '@' in the authority, for example `user:pw@`.
+- **User-agent stylesheet**: the default stylesheet of the browser. It makes `<p>` a block and hides `<head>`.
 - **UTF-8**: a text encoding that uses 1 to 4 bytes for each character.
 - **Void element**: an element that has no end tag and no content, for example `<br>`, `<img>`, or `<meta>`.
 - **Whitespace collapsing**: showing each run of spaces, tabs, and line breaks as one space.

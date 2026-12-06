@@ -31,5 +31,7 @@ mod parser;
 // The tokenizer: characters in, tokens out.
 mod tokenizer;
 
-// The public item of the HTML stage. Other modules do not see the tokens.
+// The public items of the HTML stage. Other modules do not see the tokens.
+pub use dom::{Element, Node, NodeKind, collapse_whitespace};
 pub use parser::parse;
+pub use tokenizer::is_html_whitespace;

@@ -374,8 +374,7 @@ impl Tokenizer {
 /// `char::is_whitespace` also accepts U+00A0 (`&nbsp;`), and that is not HTML whitespace.
 ///
 /// The five characters are space, tab (U+0009), line feed (U+000A), form feed (U+000C), and carriage
-/// return (U+000D). Other stages use this function to find text that is only whitespace, and to
-/// collapse whitespace.
+/// return (U+000D). Other stages use this function to split class lists and to collapse whitespace.
 pub fn is_html_whitespace(c: char) -> bool {
     c.is_ascii_whitespace() // The same five characters.
 }

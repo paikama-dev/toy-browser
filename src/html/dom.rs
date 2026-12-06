@@ -13,8 +13,7 @@
 //!           "there"
 //! ```
 //!
-//! Each node owns its children. `main.rs` reads the page title and the visible text from
-//! this tree.
+//! Each node owns its children. The style stage walks this tree.
 //!
 //! Nodes and elements. Each item in the tree is a node. A node has a kind and a list of children. An
 //! element is one kind of node: it has a tag name and attributes, for example `<p class="x">`. Text and
@@ -26,9 +25,6 @@
 //!
 //! Whitespace collapsing. HTML text keeps the spaces and line breaks of the source. CSS normally shows
 //! each run of whitespace as one space. `collapse_whitespace` does this change.
-//!
-//! Visible text. Before the browser has CSS, `visible_text` shows a preview of the page text. It uses
-//! two fixed lists: the elements that start a new line, and the elements that the reader does not see.
 
 use super::tokenizer::is_html_whitespace;
 
@@ -50,7 +46,7 @@ pub enum NodeKind {
     Element(Element),
     /// Text content, with character references already decoded. Whitespace is as in the source.
     Text(String),
-    /// The content of a comment. `visible_text` skips comments.
+    /// The content of a comment. The style stage ignores comments.
     Comment(String),
 }
 
@@ -63,48 +59,32 @@ pub struct Element {
     pub attributes: Vec<(String, String)>,
 }
 
-/// Elements that start a new line before and after their content, for example `<p>` and `<li>`.
-///
-/// The list follows the default styles of HTML. A real browser reads the CSS `display` property of
-/// each element instead, so a page can change it.
-const BLOCK_TAGS: &[&str] = &[
-    "address",
-    "article",
-    "aside",
-    "blockquote",
-    "dd",
-    "div",
-    "dl",
-    "dt",
-    "figcaption",
-    "figure",
-    "footer",
-    "form",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "header",
-    "hr",
-    "li",
-    "main",
-    "nav",
-    "ol",
-    "p",
-    "pre",
-    "section",
-    "table",
-    "tr",
-    "ul",
-];
+impl Element {
+    /// Returns the value of the attribute `name`.
+    ///
+    /// `name` must be in lowercase. Returns `None` if the element does not have the attribute.
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        // A linear search is fast enough, because an element has only a few attributes.
+        self.attributes
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
 
-/// Elements that the reader does not see, with all their content.
-///
-/// `<head>` holds data about the page, for example the title. `<script>` and `<style>` hold code.
-/// `<template>` holds content that only scripts use.
-const HIDDEN_TAGS: &[&str] = &["head", "script", "style", "template"];
+    /// Returns the value of the `id` attribute. CSS `#name` selectors match it.
+    pub fn id(&self) -> Option<&str> {
+        self.attr("id")
+    }
+
+    /// The `class` attribute is a list of names with whitespace between them.
+    ///
+    /// Returns true if `class` is one of the names. CSS `.name` selectors use this. The comparison is
+    /// case-sensitive.
+    pub fn has_class(&self, class: &str) -> bool {
+        self.attr("class")
+            .is_some_and(|list| list.split(is_html_whitespace).any(|c| c == class))
+    }
+}
 
 impl Node {
     /// Makes an element node with no children.
@@ -185,71 +165,6 @@ impl Node {
         (!title.is_empty()).then(|| title.to_string())
     }
 
-    /// Returns the text that a reader sees, one line for each block. This is a simple preview of layout:
-    /// - Each run of whitespace in text becomes one space. In `<pre>`, the whitespace stays as in the
-    ///   source.
-    /// - Block elements and `<br>` start a new line.
-    /// - The text does not include hidden elements (`<head>`, `<script>`, `<style>`, `<template>`).
-    ///
-    /// For example, `<h1>Head</h1><p>One   two<br>three</p>` gives "Head\nOne two\nthree".
-    pub fn visible_text(&self) -> String {
-        let mut out = String::new();
-        // The walk starts outside `<pre>`.
-        self.collect_visible_text(&mut out, false);
-
-        // Each block adds a line break before and after it, so the text has empty lines and spaces at
-        // the ends of lines. Remove them.
-        out.lines()
-            .map(|line| line.trim_matches(is_html_whitespace))
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// Adds the visible text of this node and its descendants to `out`.
-    ///
-    /// `in_pre` is true inside a `<pre>` element. There, text keeps its spaces and line breaks.
-    fn collect_visible_text(&self, out: &mut String, in_pre: bool) {
-        match &self.kind {
-            // Text in `<pre>` keeps all its whitespace, for example the indentation of code.
-            NodeKind::Text(t) if in_pre => out.push_str(t),
-            // Other text shows each run of whitespace as one space.
-            NodeKind::Text(t) => out.push_str(&collapse_whitespace(t)),
-            // Comments are not page text.
-            NodeKind::Comment(_) => {}
-            // The document has no text of its own. Its child is the `<html>` element.
-            NodeKind::Document => {
-                for child in &self.children {
-                    child.collect_visible_text(out, in_pre);
-                }
-            }
-            NodeKind::Element(e) => {
-                let tag = e.tag.as_str();
-                // Skip a hidden element and all its content.
-                if HIDDEN_TAGS.contains(&tag) {
-                    return;
-                }
-                // `<br>` is a line break. It has no content.
-                if tag == "br" {
-                    out.push('\n');
-                    return;
-                }
-                // A block element starts on a new line, and the content after it starts on a new line too.
-                let block = BLOCK_TAGS.contains(&tag);
-                if block {
-                    out.push('\n');
-                }
-                for child in &self.children {
-                    // A `<pre>` element turns on `in_pre` for all its descendants.
-                    child.collect_visible_text(out, in_pre || tag == "pre");
-                }
-                if block {
-                    out.push('\n');
-                }
-            }
-        }
-    }
-
     /// Returns the tree as indented text, one node on each line.
     ///
     /// Each level of depth adds two spaces. The tests and the `--dump-dom` output use this form.
@@ -289,7 +204,7 @@ impl Node {
 /// This is the CSS rule `white-space: normal`: line breaks and tabs are spaces, and spaces that follow a
 /// space do not show. For example, " a \n\t b" gives " a b". U+00A0 (`&nbsp;`) is not HTML whitespace,
 /// so it stays. The function does not trim the ends. The caller decides about the space at each end.
-fn collapse_whitespace(s: &str) -> String {
+pub fn collapse_whitespace(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     // True when the last character added to `out` was a space from a whitespace run.
     let mut in_space = false;

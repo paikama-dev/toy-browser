@@ -581,15 +581,10 @@ mod tests {
         );
     }
 
-    // The window title has its whitespace collapsed and trimmed. The visible text skips `<title>`
-    // and `<style>`, and puts each block element and each `<br>` on a new line.
+    // The window title has its whitespace collapsed and trimmed.
     #[test]
-    fn title_and_visible_text() {
-        let doc = parse(
-            "<title> My\n  Page </title><style>p{}</style>\
-             <h1>Head</h1><p>One   two\nthree<br>four</p><ul><li>a<li>b</ul>",
-        );
+    fn title() {
+        let doc = parse("<title> My\n  Page </title><p>x");
         assert_eq!(doc.title().as_deref(), Some("My Page"));
-        assert_eq!(doc.visible_text(), "Head\nOne two three\nfour\na\nb");
     }
 }

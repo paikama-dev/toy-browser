@@ -23,14 +23,17 @@ flowchart LR
     tok["HTML tokenizer"]
     tree["tree builder: DOM"]
     css["CSS parser"]
+    style["style: match, cascade, compute"]
     canvas["canvas: pixels"]
     window["window"]
     png["PNG file"]
     url --> fetch
     fetch -->|HTML text| tok
     tok -->|tokens| tree
-    tree -->|visible text| canvas
     tree -->|style elements| css
+    tree -->|DOM| style
+    css -->|rules| style
+    style -->|visible text| canvas
     canvas -->|frame| window
     canvas -->|frame| png
 ```
@@ -232,3 +235,23 @@ With this option, the browser can run in tests and on a machine with no display.
 option), in this order.
 
 **Try:** `cargo run -- --screenshot /tmp/page.png https://example.com`
+
+### 11. Match CSS selectors and compute display
+
+Now the browser applies CSS to the DOM. This stage is called style.
+For each element, it finds the rules with a selector that matches the element.
+Browsers match a selector from right to left.
+For `nav a`, the element must be an `<a>`, and then an ancestor must be a `<nav>`.
+When two declarations set the same property, one of them wins. In this step, the later declaration wins.
+The browser has its own stylesheet, the user-agent stylesheet `ua.css`, with the default styles.
+For example, it gives `<p>` and `<div>` the value `display: block`, and `<head>` the value `display: none`.
+The user-agent rules come before the page rules, so a page rule can change a default.
+The winning value of `display` becomes a computed value: `Block`, `Inline`, or `None`.
+The initial value of `display` is `inline`, so an element without a rule flows in a line with text.
+The result is the style tree: each node with its computed style. Elements with `display: none` are not in it.
+`visible_text` now uses the style tree, so the line breaks come from CSS and not from a fixed list of tags.
+
+**Read:** `src/style/selector.rs` (right-to-left matching), `src/style/ua.css` (the default display rules),
+`src/style/mod.rs` (`style_tree`, `build`, and `cascade`), `src/style/computed.rs` (`compute`), in this order.
+
+**Try:** `cargo run -- --dump-style https://example.com`
