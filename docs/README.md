@@ -24,6 +24,7 @@ flowchart LR
     tree["tree builder: DOM"]
     css["CSS parser"]
     style["style: match, cascade, compute"]
+    layout["layout: boxes"]
     canvas["canvas: pixels"]
     window["window"]
     png["PNG file"]
@@ -33,7 +34,8 @@ flowchart LR
     tree -->|style elements| css
     tree -->|DOM| style
     css -->|rules| style
-    style -->|visible text| canvas
+    style -->|style tree| layout
+    layout -->|text positions| canvas
     canvas -->|frame| window
     canvas -->|frame| png
 ```
@@ -295,3 +297,23 @@ The window still shows only the visible text. The next steps use these values to
 (the default styles), `src/style/mod.rs` (how `build` passes the parent style), in this order.
 
 **Try:** `cargo run -- --dump-style https://example.com`
+
+### 14. Lay out block and inline boxes
+
+The style tree tells how each element looks, but not where it goes. Layout computes that.
+The input is the style tree and the width of the window. The output is the layout tree: boxes with a position and a size.
+Each block box has a content area, then padding, a border, and a margin around it. This is the CSS box model.
+Block boxes stack from top to bottom. A block with `width: auto` is as wide as its container, less its edges.
+The width goes from parent to child, and the height goes from child to parent. So one tree walk does both.
+Two auto margins share the free space, so `margin: 0 auto` puts a box with a fixed width in the center.
+The vertical margins of two adjacent blocks collapse: the gap is the larger margin, not the sum.
+Text and inline elements flow from left to right in lines. When a word does not fit, a new line starts.
+To measure a word, layout adds the advance widths of its glyphs in the correct font face: regular, bold, italic, or bold italic.
+All words in a line sit on one baseline, and the line is as tall as its largest font.
+When a block holds blocks and text together, layout puts each run of text into an anonymous box.
+The window now draws each run of text at its layout position, in black. There is no scrolling yet.
+
+**Read:** `src/layout/mod.rs` (`LayoutBox`, `Line`, and `Fragment`), `src/layout/block.rs` (`compute_width` and
+`Stack`), `src/layout/inline.rs` (`LineBuilder`), `src/app.rs` (`render` and `draw_box`), in this order.
+
+**Try:** `cargo run -- --dump-layout https://example.com`

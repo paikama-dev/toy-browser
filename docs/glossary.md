@@ -5,15 +5,19 @@ The terms that the code comments and the chapters use.
 - **Advance width**: the distance from the start of one glyph to the start of the next glyph.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
+- **Anonymous box**: a block box that no element makes. Layout adds it around a run of text between blocks.
 - **Ascent**: the distance from the top of a line to its baseline.
 - **At-rule**: a CSS rule that starts with `@`, for example `@media` or `@import`.
 - **Attribute**: a `name=value` pair in a start tag, for example `href="/about"` in `<a href="/about">`.
 - **Author stylesheet**: the CSS of the page, for example the content of its `<style>` elements.
 - **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
+- **Auto margin**: a margin with the value `auto`. Two auto margins share the free space and put a box in the center.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Block element**: an element that starts on a new line, for example `<p>`, `<div>`, or `<li>`.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
+- **Border**: the line around the padding of a box. It has a width on each side.
+- **Box model**: the four nested areas of a box: the content area, the padding, the border, and the margin.
 - **Cascade order**: the sort order of declarations: importance, origin, specificity, then source order.
 - **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
 - **Certificate**: a signed document that connects a host name to a public key.
@@ -25,11 +29,14 @@ The terms that the code comments and the chapters use.
 - **Combinator**: the link between two compound selectors. A space means "inside", and `>` means "direct child".
 - **Compound selector**: the conditions on one element, for example `p.intro` (tag `p` and class `intro`).
 - **Computed value**: the value of a property after the browser computes it, for example `32px` for `2em`.
+- **Containing block**: the box that a box sits in. A percentage width is relative to its width.
+- **Content area**: the inner area of a box. It holds the text and the child boxes.
 - **Coverage**: how much of a pixel is inside a glyph, from 0 (empty) to 255 (full ink).
 - **CSS**: Cascading Style Sheets. The language that tells the browser how each element looks.
 - **CSS-wide keyword**: `inherit`, `initial`, or `unset`. Each property accepts these keywords.
 - **currentcolor**: a CSS keyword for the text color of the element. A border without a color uses it.
 - **Declaration**: one `property: value` pair in a rule, for example `margin: 0 8px`.
+- **Descent**: the distance from the baseline to the bottom of a line. The tail of "g" goes into it.
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
 - **display**: the CSS property that tells how an element takes part in layout: `block`, `inline`, or `none`.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
@@ -41,6 +48,7 @@ The terms that the code comments and the chapters use.
 - **em**: a unit equal to the font size of the element. For `font-size` itself, the font size of the parent.
 - **Event loop**: a loop that waits for an event, handles it, and waits again. Each GUI program has one.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
+- **Font face**: one set of glyph shapes in a font family, for example Arial Bold.
 - **Fragment**: the part of a URL after '#'. It names a part of the page, and the browser does not send it to the server.
 - **Frame buffer**: the memory that holds the pixels of one frame, row by row from the top-left corner.
 - **Frame**: one full picture of the window contents.
@@ -62,14 +70,20 @@ The terms that the code comments and the chapters use.
 - **Inline style**: declarations in the `style` attribute of one element, for example `<p style="color: red">`.
 - **Insertion mode**: the state of the tree builder. It tells where in the page the builder is, for example "in head".
 - **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
+- **Layout**: the stage that gives each box a position and a size, from the style tree and the window width.
+- **Layout tree**: the tree of boxes that layout makes. Each box has a position, a size, and its edges.
+- **Line box**: one line of inline content. It is as tall as its highest ascent plus its deepest descent.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
 - **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
 - **Longhand property**: a property that sets one value, for example `margin-top`.
 - **Lossless compression**: compression that keeps all the data, so the decoded data is the same as the input.
+- **Margin collapsing**: two adjacent vertical margins overlap. The gap is the larger margin, not the sum of both.
+- **Margin**: the clear space outside the border, between a box and its neighbors.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Origin**: the source of a stylesheet: the user agent (the browser), the author (the page), or the `style` attribute.
+- **Padding**: the space between the content area and the border of a box.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
 - **Percent-encoding**: writing a byte as '%' and two hex digits, for example `%20` for a space.
 - **Physical pixel**: one dot of the display.
@@ -106,6 +120,7 @@ The terms that the code comments and the chapters use.
 - **Stylesheet**: a list of CSS rules, for example the content of a `<style>` element.
 - **Tag**: a name in angle brackets. A start tag (`<p>`) opens an element, and an end tag (`</p>`) closes it.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
+- **Text fragment**: a run of text with one font at one position in a line. The code calls it `Fragment`.
 - **Text node**: a node that holds a run of text between tags.
 - **Timeout**: a time limit for a network step. A step that takes longer fails with an error.
 - **TLS handshake**: the first messages of a TLS connection. The server sends its certificate, and both sides agree on keys.
@@ -118,6 +133,7 @@ The terms that the code comments and the chapters use.
 - **User info**: a user name and a password before an '@' in the authority, for example `user:pw@`.
 - **User-agent stylesheet**: the default stylesheet of the browser. It makes `<p>` a block and hides `<head>`.
 - **UTF-8**: a text encoding that uses 1 to 4 bytes for each character.
+- **Viewport**: the part of the window that shows the page. Its width is the width of the layout.
 - **Void element**: an element that has no end tag and no content, for example `<br>`, `<img>`, or `<meta>`.
 - **Whitespace collapsing**: showing each run of spaces, tabs, and line breaks as one space.
 - **Window surface**: the rectangle of pixels that a window shows. The program writes the pixels and presents them.

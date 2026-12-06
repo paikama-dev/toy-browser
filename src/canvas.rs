@@ -1,8 +1,8 @@
 //! Drawing into pixels.
 //!
 //! The window shows a grid of pixels. Each pixel is one `u32` in the format
-//! `0x00RRGGBB`. This module draws text into that grid. The app draws each frame
-//! into a `Canvas` and then copies the pixels to the window.
+//! `0x00RRGGBB`. This module draws text into that grid.
+//! Layout measures text with the fonts of this module.
 //!
 //! ```text
 //! draw_text   (positions in device pixels, as f32)
@@ -97,8 +97,8 @@ impl Font {
 
     /// Returns the width of `text` in pixels at `size`.
     ///
-    /// The width is the sum of the advance widths of the characters. `wrap` in `app.rs`
-    /// uses this to break lines. It does not use kerning (pair adjustments such as "AV").
+    /// The width is the sum of the advance widths of the characters. Layout uses this
+    /// to break lines. It does not use kerning (pair adjustments such as "AV").
     pub fn measure(&mut self, text: &str, size: f32) -> f32 {
         text.chars()
             .map(|c| self.glyph(c, size).0.advance_width)
@@ -123,6 +123,37 @@ impl Font {
         self.data
             .horizontal_line_metrics(size)
             .map_or(size * 1.2, |m| m.new_line_size)
+    }
+}
+
+/// The four faces of one font family. Bold and italic text has different glyphs and
+/// different widths, so layout must measure each word with the correct face.
+pub struct Fonts {
+    /// Index: `bold as usize + 2 * italic as usize`.
+    /// So 0 is regular, 1 is bold, 2 is italic, and 3 is bold italic.
+    faces: [Font; 4],
+}
+
+impl Fonts {
+    /// Loads Arial from the macOS system fonts.
+    /// Returns `Err` if a file is missing, for example on a system that is not macOS.
+    /// Real browsers select a font from the CSS `font-family` list and the installed fonts.
+    pub fn load() -> Result<Fonts, String> {
+        let dir = "/System/Library/Fonts/Supplemental";
+        // The order must match the index formula on `faces`.
+        Ok(Fonts {
+            faces: [
+                Font::load(&format!("{dir}/Arial.ttf"))?,
+                Font::load(&format!("{dir}/Arial Bold.ttf"))?,
+                Font::load(&format!("{dir}/Arial Italic.ttf"))?,
+                Font::load(&format!("{dir}/Arial Bold Italic.ttf"))?,
+            ],
+        })
+    }
+
+    /// Returns the face for the given weight and style.
+    pub fn get(&mut self, bold: bool, italic: bool) -> &mut Font {
+        &mut self.faces[usize::from(bold) + 2 * usize::from(italic)]
     }
 }
 
@@ -156,8 +187,8 @@ impl Canvas {
 
     /// Draws one line of text. `(x, y)` is the top-left corner of the line box.
     ///
-    /// `size` is the font size in device pixels. The text does not wrap: `wrap` in
-    /// `app.rs` splits lines before the app calls this.
+    /// `size` is the font size in device pixels. The text does not wrap: layout splits the text
+    /// into lines first.
     pub fn draw_text(
         &mut self,
         font: &mut Font,

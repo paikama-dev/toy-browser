@@ -1,9 +1,9 @@
 //! The native window.
 //!
 //! `winit` opens a macOS window and sends us events: the window changed size, the
-//! window must be drawn again, the user closed the window. This module draws the page
-//! text into a `Canvas` for each frame, and copies the frame to the window with
-//! `softbuffer`.
+//! window must be drawn again, the user closed the window. This module lays out the page
+//! for the window width, draws the text into a `Canvas` for each frame, and copies the
+//! frame to the window with `softbuffer`.
 //!
 //! ```text
 //! operating system ──events──> winit event loop ──> App::window_event ──> App::redraw
@@ -24,18 +24,18 @@
 //! so the frame copies with no conversion.
 //!
 //! Device scale factor. The window size from `winit` is in physical pixels (the dots of
-//! the display). Sizes in this module, such as the font size, are in logical pixels.
-//! On a Retina display one logical pixel is two physical pixels, so we multiply by the
-//! scale factor. A logical pixel is also called a CSS pixel. The canvas is in physical
-//! pixels, so text stays sharp.
+//! the display). Layout positions and font sizes are in logical pixels. On a Retina
+//! display one logical pixel is two physical pixels, so we multiply by the scale factor.
+//! A logical pixel is also called a CSS pixel. The canvas is in physical pixels, so
+//! text stays sharp.
 //!
 //! Redraw requests. The program does not draw at once after a change. It asks for a
 //! redraw, and the operating system sends a `RedrawRequested` event when it is time to
 //! draw. Many changes before that event give only one redraw.
 //!
-//! Line wrapping. The text has long lines, and the window has a fixed width. `wrap`
-//! breaks each line at spaces, so that each line fits in the window. There is no
-//! scrolling, so the lines below the bottom edge are not visible.
+//! Layout. The layout depends on the window width. The app keeps the last layout, and lays
+//! out the page again only when the width changes. There is no scrolling, so the text
+//! below the bottom edge is not visible.
 //!
 //! Screenshots. `render` draws one frame into a canvas and does not use the window. So the
 //! `--screenshot` option can draw a frame on a machine with no display.
@@ -50,7 +50,9 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
-use crate::canvas::{BLACK, Canvas, Font, WHITE};
+use crate::canvas::{BLACK, Canvas, Fonts, WHITE};
+use crate::layout::{LayoutBox, layout_document};
+use crate::style::StyledNode;
 
 /// Window size in logical pixels.
 /// A logical pixel is a CSS pixel. On a Retina display the window is 2048 by 1536
@@ -58,10 +60,6 @@ use crate::canvas::{BLACK, Canvas, Font, WHITE};
 pub const WINDOW_WIDTH: f64 = 1024.0;
 /// Window height in logical pixels. See `WINDOW_WIDTH`.
 pub const WINDOW_HEIGHT: f64 = 768.0;
-/// The font size of the text, in logical pixels.
-const FONT_SIZE: f32 = 14.0;
-/// Space between the window edge and the text, in logical pixels.
-const MARGIN: f32 = 8.0;
 
 /// Objects that exist only while the window is open.
 struct WindowState {
@@ -74,27 +72,33 @@ struct WindowState {
     surface: Surface<Rc<Window>, Rc<Window>>,
 }
 
-/// The application: the text to show plus the window state. `winit` calls its
+/// The application: the style tree, the fonts, and the window state. `winit` calls its
 /// `ApplicationHandler` methods for each event.
-pub struct App {
+///
+/// The app borrows the style tree, which lives in `main`. The lifetime `'a` makes sure that
+/// the style tree lives as long as the app.
+pub struct App<'a> {
     /// The text for the title bar of the window.
     title: String,
-    /// The text that the window shows. A `\n` starts a new line.
-    text: String,
-    /// The font for the text. `wrap` and `Canvas::draw_text` use it.
-    font: Font,
+    /// The style tree of the page. Layout reads it.
+    styled: &'a StyledNode<'a>,
+    /// The four font faces. Layout measures the text with them, and `render` draws it.
+    fonts: Fonts,
+    /// The last layout. Layout depends on the window width, so a resize makes a new layout.
+    layout: Option<LayoutBox>,
     /// `None` before `resumed` creates the window.
     state: Option<WindowState>,
 }
 
-impl App {
+impl<'a> App<'a> {
     /// Makes the app. The window does not exist yet: `resumed` makes it when the event
     /// loop starts.
-    pub fn new(title: String, text: String, font: Font) -> App {
+    pub fn new(title: String, styled: &'a StyledNode<'a>, fonts: Fonts) -> App<'a> {
         App {
             title,
-            text,
-            font,
+            styled,
+            fonts,
+            layout: None,
             state: None,
         }
     }
@@ -112,14 +116,25 @@ impl App {
         // The scale factor is physical pixels per CSS pixel: 2.0 on a Retina display.
         // It can change when the window moves to another display.
         let scale = state.window.scale_factor() as f32;
+
+        // The viewport width in CSS pixels.
+        let viewport_width = size.width as f32 / scale;
+        // Use the last layout if the width did not change. Otherwise lay out the page again
+        // for the new width. `take` moves the layout out of `self.layout`.
+        let layout = match self.layout.take() {
+            Some(layout) if layout.content.width == viewport_width => layout,
+            _ => layout_document(self.styled, &mut self.fonts, viewport_width),
+        };
         // Draw the frame into a canvas with the size of the window.
         let canvas = render(
-            &mut self.font,
-            &self.text,
+            &mut self.fonts,
+            &layout,
             size.width as usize,
             size.height as usize,
             scale,
         );
+        // Keep the layout for the next frame.
+        self.layout = Some(layout);
 
         // Make the frame buffer the same size as the window, and so the same size as
         // the canvas. `copy_from_slice` below panics if the two sizes differ.
@@ -143,7 +158,7 @@ impl App {
     }
 }
 
-impl ApplicationHandler for App {
+impl ApplicationHandler for App<'_> {
     /// The app can show windows now. On macOS this occurs one time, at start.
     /// Creates the window, the `softbuffer` context, and the surface.
     /// Panics if the operating system cannot create them, because the app cannot run.
@@ -197,82 +212,51 @@ impl ApplicationHandler for App {
 /// Draws one frame of the page into a new canvas.
 ///
 /// `width` and `height` are in physical pixels. `scale` is the number of physical pixels in one
-/// logical pixel (2 on a Retina display). This function does not use a window, so the
+/// CSS pixel (2 on a Retina display). This function does not use a window, so the
 /// `--screenshot` option can use it too.
-pub fn render(font: &mut Font, text: &str, width: usize, height: usize, scale: f32) -> Canvas {
+///
+/// This step draws only the text, in black. A later step adds colors, backgrounds, and borders.
+pub fn render(
+    fonts: &mut Fonts,
+    layout: &LayoutBox,
+    width: usize,
+    height: usize,
+    scale: f32,
+) -> Canvas {
     // A new canvas with the size of the frame, in physical pixels.
     let mut canvas = Canvas::new(width, height);
     // Start the frame with a white background.
     canvas.clear(WHITE);
-
-    // The font size and the margin are in logical pixels. Multiply them by the scale
-    // factor to get physical pixels, so the text has the same visible size on each display.
-    let font_size = FONT_SIZE * scale;
-    let margin = MARGIN * scale;
-    // A line can use the width of the canvas minus a margin on each side.
-    let max_width = canvas.width as f32 - 2.0 * margin;
-    // The distance from the top of one line to the top of the next line.
-    let line_height = font.line_height(font_size);
-
-    // `y` is the top of the next line, in physical pixels. The first line starts below
-    // the top margin.
-    let mut y = margin;
-    // Break the text into lines that fit, and draw them from top to bottom.
-    for line in wrap(font, text, font_size, max_width) {
-        if y > canvas.height as f32 {
-            break; // No scrolling yet, so lines below the window are not drawn.
-        }
-        // `(margin, y)` is the top-left corner of the line. Then move `y` down by one line.
-        canvas.draw_text(font, margin, y, &line, font_size, BLACK);
-        y += line_height;
-    }
+    // Draw the text of each box, from the root of the layout tree down.
+    draw_box(&mut canvas, fonts, layout, scale);
     canvas
 }
 
-/// Splits `text` into lines that fit in `max_width` pixels at font size `size`.
+/// Draws the text of the box `b` and of its descendants, in black.
 ///
-/// Each `\n` starts a new line. In a line, we add words until the next word
-/// does not fit. A word that is wider than `max_width` gets its own line.
-///
-/// ```text
-/// "aaa bbb ccc", max_width = width of "aaa bbb"  ->  ["aaa bbb", "ccc"]
-/// ```
-///
-/// This is greedy line breaking: each line takes as many words as fit. Real browsers
-/// also break at hyphens and between CJK characters, and follow the Unicode line
-/// breaking rules (UAX #14).
-fn wrap(font: &mut Font, text: &str, size: f32, max_width: f32) -> Vec<String> {
-    // The width of one space. One space separates two words in a line.
-    let space = font.measure(" ", size);
-    let mut lines = Vec::new();
-    // A font has no visible glyph for a tab, so each tab becomes four spaces.
-    // `lines` splits at each "\n" and removes a "\r" before it.
-    for source_line in text.replace('\t', "    ").lines() {
-        // The line that we fill now, and its width in pixels.
-        let mut line = String::new();
-        let mut width = 0.0;
-        // Split at each space. Two spaces in a row give an empty word, so the line keeps
-        // both spaces.
-        for word in source_line.split(' ') {
-            let word_width = font.measure(word, size);
-            // The word does not fit after a space, so end this line and start a new one.
-            // `take` moves the line out and leaves an empty `String`. A word on an empty line
-            // always stays, so a very wide word gets its own line.
-            if !line.is_empty() && width + space + word_width > max_width {
-                lines.push(std::mem::take(&mut line));
-                width = 0.0;
-            }
-            // Put one space between this word and the word before it.
-            if !line.is_empty() {
-                line.push(' ');
-                width += space;
-            }
-            line.push_str(word);
-            width += word_width;
+/// Layout positions and font sizes are in CSS pixels. This function multiplies them by
+/// `scale` to get physical pixels.
+fn draw_box(canvas: &mut Canvas, fonts: &mut Fonts, b: &LayoutBox, scale: f32) {
+    for line in &b.lines {
+        // No scrolling yet, so lines below the window are not drawn.
+        if line.rect.y * scale > canvas.height as f32 {
+            return;
         }
-        // The end of a source line also ends the wrapped line. An empty source line gives
-        // an empty line, so blank lines in the text stay.
-        lines.push(line);
+        for f in &line.fragments {
+            // Each fragment uses the face of its font: regular, bold, italic, or bold italic.
+            let font = fonts.get(f.font.bold, f.font.italic);
+            // Multiply the CSS pixel values by the scale to get physical pixels.
+            canvas.draw_text(
+                font,
+                f.x * scale,
+                f.y * scale,
+                &f.text,
+                f.font.size * scale,
+                BLACK,
+            );
+        }
     }
-    lines
+    for child in &b.children {
+        draw_box(canvas, fonts, child, scale);
+    }
 }

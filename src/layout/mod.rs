@@ -1,0 +1,281 @@
+//! Layout: give each box a position and a size.
+//!
+//! ```text
+//! style tree  --layout-->  layout tree (boxes with x, y, width, height)
+//! ```
+//!
+//! The style tree tells what each element looks like: its font, its color, its margins.
+//! It does not tell where the element goes on the page. Layout computes that. Its input is
+//! the style tree and the width of the window. Its output is the layout tree: one box for
+//! each visible element, with a position and a size. The window draws the text of the layout
+//! tree.
+//!
+//! The coordinate system: the origin `(0, 0)` is the top-left corner of the page. x grows
+//! to the right. y grows down, so a box lower on the page has a larger y. The page can be
+//! taller than the window.
+//!
+//! All values are in CSS pixels. A CSS pixel is a unit of length, not one dot on the
+//! screen. A "Retina" screen has two device pixels for each CSS pixel in each direction.
+//! The renderer multiplies all values by the display scale. So layout does not change
+//! when the window moves to a screen with a different scale.
+//!
+//! A real browser does layout in the same way, but it supports many more layout modes:
+//! floats, positioned boxes, flexbox, grid, multi-column text, and writing modes from right
+//! to left or from top to bottom. It also lays out again only the parts of the page that
+//! change. This toy does a full layout each time, and supports block and inline layout
+//! only.
+//!
+//! CSS has two main kinds of layout:
+//!
+//! - Block layout (`block.rs`). Block boxes stack from top to bottom. Each box is
+//!   as wide as its container, less its margins, borders, and padding. Its height
+//!   comes from its content.
+//! - Inline layout (`inline.rs`). Text and inline elements (`<span>`, `<a>`, `<b>`)
+//!   flow from left to right in lines. When a word does not fit, a new line starts.
+//!
+//! A block can contain blocks and inline content together:
+//!
+//! ```text
+//! <div>Some text <p>A paragraph</p> more text</div>
+//! ```
+//!
+//! Layout puts each run of inline content in an anonymous block box. Then each
+//! block contains only blocks, or only lines.
+//!
+//! The box model: each block box has four nested areas.
+//!
+//! ```text
+//! ┌──────────── margin ────────────┐
+//! │ ┌────────── border ──────────┐ │
+//! │ │ ┌──────── padding ───────┐ │ │
+//! │ │ │        content         │ │ │
+//! │ │ └────────────────────────┘ │ │
+//! │ └────────────────────────────┘ │
+//! └────────────────────────────────┘
+//! ```
+//!
+//! The content area holds the text and the child boxes. The padding is space between the
+//! content and the border. The border is a line around the padding. The margin is clear
+//! space outside the border, between this box and its neighbors. A `LayoutBox` keeps the
+//! content rectangle and the size of the other three edges on each side.
+//!
+//! Percentages: `width: 50%` is half of the container width. A percentage margin or padding
+//! is also relative to the container width, also for the top and bottom edges. `resolve` in
+//! `block.rs` turns a percentage into pixels.
+
+mod block;
+mod inline;
+
+use std::fmt::Write;
+
+pub use block::layout_document;
+
+/// A rectangle in CSS pixels. `(x, y)` is the top-left corner.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Rect {
+    /// The left edge, from the left edge of the page.
+    pub x: f32,
+    /// The top edge, from the top of the page. y grows down.
+    pub y: f32,
+    /// The width, to the right of `x`.
+    pub width: f32,
+    /// The height, below `y`.
+    pub height: f32,
+}
+
+/// Sizes for the four sides of a box.
+///
+/// The padding, border, and margin of a box each use one `Edges` value.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Edges {
+    /// The size of the top side, in CSS pixels.
+    pub top: f32,
+    /// The size of the right side, in CSS pixels.
+    pub right: f32,
+    /// The size of the bottom side, in CSS pixels.
+    pub bottom: f32,
+    /// The size of the left side, in CSS pixels.
+    pub left: f32,
+}
+
+/// What made a layout box.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BoxKind {
+    /// A block box for an element (or for the document). The value is the tag name.
+    Block(String),
+    /// A box that holds a run of inline content as lines.
+    ///
+    /// No element makes this box. Layout adds it when a block contains blocks and text
+    /// together, so that each block holds only blocks or only lines (an "anonymous box").
+    Anonymous,
+}
+
+/// One box of the layout tree. It owns its data, so it does not borrow the DOM or the style tree.
+///
+/// So the browser can keep the layout tree after it discards the DOM and the style tree.
+#[derive(Debug, Clone)]
+pub struct LayoutBox {
+    /// What made the box: an element, or inline content.
+    pub kind: BoxKind,
+    /// The content area. The padding, border, and margin are outside it.
+    pub content: Rect,
+    /// The space between the content and the border, on each side.
+    pub padding: Edges,
+    /// The width of the border line on each side.
+    pub border: Edges,
+    /// The clear space outside the border, on each side.
+    pub margin: Edges,
+    /// The child boxes, from top to bottom.
+    pub children: Vec<LayoutBox>,
+    /// Only anonymous boxes have lines.
+    pub lines: Vec<Line>,
+}
+
+/// One line of inline content.
+///
+/// Inline layout makes one `Line` for each row of text (a "line box" in CSS).
+#[derive(Debug, Clone)]
+pub struct Line {
+    /// The area of the line: the full width of the container, as high as its tallest item.
+    pub rect: Rect,
+    /// The runs of text in the line, from left to right.
+    pub fragments: Vec<Fragment>,
+}
+
+/// A run of text with one font, at one position in a line.
+///
+/// Inline layout joins adjacent words with the same style into one fragment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fragment {
+    /// The text to draw. It contains no line break.
+    pub text: String,
+    /// The left edge of the text.
+    pub x: f32,
+    /// The top of the text.
+    pub y: f32,
+    /// The width of the text, from the advance widths of its glyphs.
+    pub width: f32,
+    /// The font face and size of the text.
+    pub font: FontStyle,
+}
+
+/// The font properties that change glyph shapes and widths.
+///
+/// A glyph is the shape that a font draws for one character. The same word has a different
+/// width in a bold face or at a larger size, so layout keeps these values with each fragment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FontStyle {
+    /// The font size in CSS pixels: the `font-size` property.
+    pub size: f32,
+    /// True for the bold face.
+    pub bold: bool,
+    /// True for the italic face.
+    pub italic: bool,
+}
+
+impl LayoutBox {
+    /// Makes an empty box of the kind `kind`, at `(0, 0)`, with no size and no edges.
+    /// The caller sets the other fields.
+    fn new(kind: BoxKind) -> LayoutBox {
+        LayoutBox {
+            kind,
+            content: Rect::default(),
+            padding: Edges::default(),
+            border: Edges::default(),
+            margin: Edges::default(),
+            children: Vec::new(),
+            lines: Vec::new(),
+        }
+    }
+
+    /// The content area plus the padding and border.
+    ///
+    /// Block layout puts the next sibling box below the bottom edge of this rectangle.
+    pub fn border_box(&self) -> Rect {
+        let c = self.content;
+        let (p, b) = (self.padding, self.border);
+        // Move the corner up and to the left by the left and top edges. Add the edges of
+        // both sides to the size.
+        Rect {
+            x: c.x - p.left - b.left,
+            y: c.y - p.top - b.top,
+            width: c.width + p.left + p.right + b.left + b.right,
+            height: c.height + p.top + p.bottom + b.top + b.bottom,
+        }
+    }
+
+    /// Returns the tree as indented text, with the position and size of each box,
+    /// line, and text fragment. `--dump-layout` uses this.
+    ///
+    /// ```text
+    /// #document  x=0 y=0 w=1024 h=34.4
+    ///   <html>  x=0 y=0 w=1024 h=34.4
+    ///     <body>  x=8 y=8 w=1008 h=18.4
+    ///       anonymous  x=8 y=8 w=1008 h=18.4
+    ///         line  x=8 y=8 w=1008 h=18.4
+    ///           "Hello"  x=8 y=8 w=36.5  16px
+    /// ```
+    pub fn dump(&self) -> String {
+        let mut out = String::new();
+        self.dump_into(&mut out, 0);
+        out
+    }
+
+    /// Writes this box and its children to `out`, indented two spaces for each level of
+    /// `depth`.
+    fn dump_into(&self, out: &mut String, depth: usize) {
+        let indent = "  ".repeat(depth);
+        // `#document` is not a tag, so it shows without angle brackets.
+        let name = match &self.kind {
+            BoxKind::Block(tag) if tag.starts_with('#') => tag.clone(),
+            BoxKind::Block(tag) => format!("<{tag}>"),
+            BoxKind::Anonymous => "anonymous".to_string(),
+        };
+        // Writing to a `String` cannot fail, so the result is ignored.
+        let _ = writeln!(out, "{indent}{name}  {}", self.content);
+        for line in &self.lines {
+            let _ = writeln!(out, "{indent}  line  {}", line.rect);
+            for f in &line.fragments {
+                let _ = writeln!(
+                    out,
+                    "{indent}    {:?}  x={} y={} w={}  {}px{}{}",
+                    f.text,
+                    r1(f.x),
+                    r1(f.y),
+                    r1(f.width),
+                    r1(f.font.size),
+                    if f.font.bold { " bold" } else { "" },
+                    if f.font.italic { " italic" } else { "" },
+                );
+            }
+        }
+        for child in &self.children {
+            child.dump_into(out, depth + 1);
+        }
+    }
+}
+
+/// Shows a rectangle as `x=8 y=8 w=784 h=18`, with one decimal place at most.
+impl std::fmt::Display for Rect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "x={} y={} w={} h={}",
+            r1(self.x),
+            r1(self.y),
+            r1(self.width),
+            r1(self.height)
+        )
+    }
+}
+
+/// Rounds to one decimal place, for short dump output.
+///
+/// Example: `r1(36.666)` is `36.7`. Font metrics give long fractions, which make dumps
+/// hard to read and make tests depend on small float errors.
+fn r1(x: f32) -> f32 {
+    (x * 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests;

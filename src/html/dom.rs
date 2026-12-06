@@ -13,7 +13,7 @@
 //!           "there"
 //! ```
 //!
-//! Each node owns its children. The style stage walks this tree.
+//! Each node owns its children. Later stages (style, layout) walk this tree.
 //!
 //! Nodes and elements. Each item in the tree is a node. A node has a kind and a list of children. An
 //! element is one kind of node: it has a tag name and attributes, for example `<p class="x">`. Text and

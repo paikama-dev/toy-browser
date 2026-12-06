@@ -16,19 +16,22 @@
 //! ```
 //!
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
-//! screenshots to PNG files, style (matching, cascade, inheritance, computed values). The window
-//! shows the visible text.
+//! screenshots to PNG files, style (matching, cascade, inheritance, computed values), layout
+//! (block and inline). The window draws the text at its layout positions.
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
 //! many processes for security and the GPU for drawing. This toy has no JavaScript.
 //!
-//! Usage: `browser [--dump-dom] [--dump-css] [--dump-style] [--screenshot PATH] [URL]`
+//! Usage: `browser [--dump-dom] [--dump-css] [--dump-style] [--dump-layout] [--screenshot PATH]
+//! [URL]`
 //! - `--dump-dom` prints the DOM tree and does not open a window.
 //! - `--dump-css` prints the parsed CSS rules and does not open a window.
 //! - `--dump-style` prints the style tree and does not open a window.
+//! - `--dump-layout` prints the layout tree for a 1024px wide window and does not open a window.
 //! - `--screenshot PATH` renders one frame to a PNG file and does not open a window.
-//! - Without an option, the browser opens a window that shows the visible text of the page.
+//! - Without an option, the browser opens a window that shows the text of the page at its
+//!   layout positions.
 //! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps
 //!   go to stdout.
 
@@ -36,6 +39,7 @@ mod app;
 mod canvas;
 mod css;
 mod html;
+mod layout;
 mod net;
 mod screenshot;
 mod style;
@@ -45,8 +49,6 @@ use winit::event_loop::EventLoop;
 
 /// The page that the browser loads when the command line gives no URL.
 const DEFAULT_URL: &str = "https://example.com";
-/// The font file for all text. Arial is part of macOS.
-const FONT_PATH: &str = "/System/Library/Fonts/Supplemental/Arial.ttf";
 /// Scale factor for `--screenshot`. 2 is the scale of a Retina display.
 /// One CSS pixel becomes 2 by 2 pixels in the PNG file, so text looks sharp.
 const SCREENSHOT_SCALE: f32 = 2.0;
@@ -67,6 +69,7 @@ fn run() -> Result<(), String> {
     let mut dump_dom = false;
     let mut dump_css = false;
     let mut dump_style = false;
+    let mut dump_layout = false;
     let mut screenshot_path = None;
     let mut input = None;
     // Read the options. `skip(1)` drops the program name. An option that takes a value
@@ -77,6 +80,7 @@ fn run() -> Result<(), String> {
             "--dump-dom" => dump_dom = true,
             "--dump-css" => dump_css = true,
             "--dump-style" => dump_style = true,
+            "--dump-layout" => dump_layout = true,
             "--screenshot" => {
                 screenshot_path = Some(args.next().ok_or("--screenshot needs a file path")?);
             }
@@ -133,10 +137,7 @@ fn run() -> Result<(), String> {
             (style::Origin::Author, &stylesheet),
         ],
     );
-    // The window and the screenshot show the text of the style tree.
-    let visible_text = styled.visible_text();
 
-    // Dump mode: print the output of each requested stage as text, and do not open a window.
     if dump_dom {
         print!("{}", document.dump());
     }
@@ -146,21 +147,27 @@ fn run() -> Result<(), String> {
     if dump_style {
         print!("{}", styled.dump());
     }
-    if dump_dom || dump_css || dump_style {
+    // Layout needs the fonts to measure text, so load them before any layout.
+    let mut fonts = canvas::Fonts::load()?;
+    if dump_layout {
+        // Layout depends on the viewport width, so the dump uses the default window width.
+        let layout = layout::layout_document(&styled, &mut fonts, app::WINDOW_WIDTH as f32);
+        print!("{}", layout.dump());
+    }
+    // A dump does not open a window, so the program stops after the dumps.
+    if dump_dom || dump_css || dump_style || dump_layout {
         return Ok(());
     }
-
-    // The dumps draw no text, so load the font after them. The screenshot and the window
-    // both need it.
-    let mut font = canvas::Font::load(FONT_PATH)?;
 
     // Screenshot mode: render one frame into memory and save it as a PNG file.
     // There is no window, so this works in tests and on a machine with no display.
     if let Some(path) = screenshot_path {
+        // Lay out the page for the default window width, as the window does.
+        let layout = layout::layout_document(&styled, &mut fonts, app::WINDOW_WIDTH as f32);
         // The canvas size is in device pixels: the window size in CSS pixels times the scale.
         let width = (app::WINDOW_WIDTH as f32 * SCREENSHOT_SCALE) as usize;
         let height = (app::WINDOW_HEIGHT as f32 * SCREENSHOT_SCALE) as usize;
-        let canvas = app::render(&mut font, &visible_text, width, height, SCREENSHOT_SCALE);
+        let canvas = app::render(&mut fonts, &layout, width, height, SCREENSHOT_SCALE);
         screenshot::save_png(&canvas, &path)?;
         eprintln!("saved {width}x{height} screenshot to {path}");
         return Ok(());
@@ -170,7 +177,7 @@ fn run() -> Result<(), String> {
     let title = document.title().unwrap_or_else(|| response.url.to_string());
     // Window mode: hand control to the winit event loop. `run_app` returns only when the
     // window closes. Until then, winit calls the methods of `app` for each event.
-    let mut app = app::App::new(title, visible_text, font);
+    let mut app = app::App::new(title, &styled, fonts);
 
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     event_loop.run_app(&mut app).map_err(|e| e.to_string())

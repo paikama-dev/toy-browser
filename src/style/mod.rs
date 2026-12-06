@@ -5,8 +5,8 @@
 //! ```
 //!
 //! The DOM tells what the page contains. The stylesheets tell how each part looks. The style
-//! stage joins the two: for each DOM node, it finds the value of each CSS property. The window
-//! text (`visible_text`) and `--dump-style` read only the style tree. They do not read CSS rules.
+//! stage joins the two: for each DOM node, it finds the value of each CSS property. Layout and
+//! `--dump-style` read only the style tree. They do not read CSS rules.
 //!
 //! For each element:
 //! 1. Matching. Find the rules with a selector that matches the element.
@@ -44,8 +44,8 @@ mod selector;
 use std::sync::LazyLock;
 
 use crate::css::{self, Declaration, Selector, Specificity, Stylesheet, Value};
-use crate::html::{Element, Node, NodeKind, collapse_whitespace, is_html_whitespace};
-pub use computed::{ComputedStyle, Display, Length};
+use crate::html::{Element, Node, NodeKind, collapse_whitespace};
+pub use computed::{ComputedStyle, Display, Length, TextAlign};
 use computed::{SIDES, Specified, compute, expand};
 
 /// Where a stylesheet comes from. A later origin wins.
@@ -239,53 +239,6 @@ fn cascade(
 }
 
 impl StyledNode<'_> {
-    /// Returns the text that a reader sees, one line for each block. This is a simple preview of
-    /// layout:
-    /// - Each run of whitespace in text becomes one space. In `<pre>`, the whitespace stays as in the
-    ///   source.
-    /// - Each `display: block` element and each `<br>` starts a new line.
-    /// - Elements with `display: none` are not in the style tree, so their text is not here.
-    ///
-    /// For example, `<h1>Head</h1><p>One   two<br>three</p>` gives "Head\nOne two\nthree".
-    pub fn visible_text(&self) -> String {
-        let mut out = String::new();
-        self.collect_visible_text(&mut out);
-        // Each block adds a line break before and after it, so the text has empty lines and spaces at
-        // the ends of lines. Remove them.
-        out.lines()
-            .map(|line| line.trim_matches(is_html_whitespace))
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// Adds the visible text of this node and its styled descendants to `out`.
-    fn collect_visible_text(&self, out: &mut String) {
-        match &self.node.kind {
-            // With `white-space: pre`, text keeps all its whitespace, for example the indentation of
-            // code. ua.css sets it on `<pre>`, and the text inherits it.
-            NodeKind::Text(t) if self.style.pre => out.push_str(t),
-            // Other text shows each run of whitespace as one space.
-            NodeKind::Text(t) => out.push_str(&collapse_whitespace(t)),
-            // `<br>` is a line break. It has no content.
-            _ if self.node.tag() == Some("br") => out.push('\n'),
-            _ => {
-                // The computed `display` decides the line breaks, so page CSS can change them. A block
-                // element starts on a new line, and the content after it starts on a new line too.
-                let block = self.style.display == Display::Block;
-                if block {
-                    out.push('\n');
-                }
-                for child in &self.children {
-                    child.collect_visible_text(out);
-                }
-                if block {
-                    out.push('\n');
-                }
-            }
-        }
-    }
-
     /// Returns the tree as indented text. Each element shows the properties that do not
     /// have their initial value. `--dump-style` uses this.
     pub fn dump(&self) -> String {
@@ -567,21 +520,6 @@ mod tests {
                 assert!(by_id(t, "c").is_none());
             },
         );
-    }
-
-    // The visible text follows the computed `display`: a page rule that makes a `<span>` a block
-    // puts its text on a new line.
-    #[test]
-    fn visible_text_uses_display() {
-        let html = "<title>T</title><style>p{}</style>\
-                    <h1>Head</h1><p>One   two\nthree<br>four</p><ul><li>a<li>b</ul>\
-                    <span>x</span><span class=b>y</span><pre>  keep\n  lines</pre>";
-        with_tree(html, ".b { display: block }", |t| {
-            assert_eq!(
-                t.visible_text(),
-                "Head\nOne two three\nfour\na\nb\nx\ny\nkeep\nlines"
-            )
-        });
     }
 
     // A negative size is dropped, so the earlier value stays.
