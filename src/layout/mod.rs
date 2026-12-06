@@ -11,7 +11,7 @@
 //!
 //! The coordinate system: the origin `(0, 0)` is the top-left corner of the page. x grows
 //! to the right. y grows down, so a box lower on the page has a larger y. The page can be
-//! taller than the window.
+//! taller than the window. Scrolling moves the page up, and it does not change the layout.
 //!
 //! All values are in CSS pixels. A CSS pixel is a unit of length, not one dot on the
 //! screen. A "Retina" screen has two device pixels for each CSS pixel in each direction.

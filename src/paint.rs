@@ -24,9 +24,9 @@
 //! the `<html>` element, or else from `<body>`. So `body { background: navy }` colors the
 //! full window.
 //!
-//! Clipping: the page is usually taller than the window. Commands that start below the
-//! window are skipped. The canvas clips the commands that are partly outside it. There is
-//! no scrolling yet, so the lower part of a long page does not show.
+//! Scrolling and clipping: the page is usually taller than the window. A scroll offset moves
+//! the page up. Commands that are fully above or below the window are skipped, so a long
+//! page draws only what shows. The canvas clips the commands that are partly outside it.
 //!
 //! Device pixels: layout is in CSS pixels. The screen has device pixels. On a "Retina"
 //! screen the scale factor is 2, so a 10px box covers 20 device pixels. `draw` multiplies
@@ -175,9 +175,12 @@ pub fn canvas_background(root: &LayoutBox) -> Color {
 
 /// Draws the page into `canvas`. Layout is in CSS pixels; `scale` converts to device pixels.
 ///
-/// The conversion for each point: `device = css * scale`. Example: with scale 2, a box at
-/// CSS y = 10 goes to device y = 20.
-pub fn draw(canvas: &mut Canvas, fonts: &mut Fonts, root: &LayoutBox, scale: f32) {
+/// `offset_y` (in CSS pixels) moves the page down. The browser uses it to scroll: a page
+/// scrolled by 100px has an offset of -100px.
+///
+/// The conversion for each point: `device = (css + offset) * scale`. Example: with scale 2
+/// and offset -40, a box at CSS y = 50 goes to device y = 20.
+pub fn draw(canvas: &mut Canvas, fonts: &mut Fonts, root: &LayoutBox, scale: f32, offset_y: f32) {
     // Fill the full canvas with the canvas background first. All boxes draw on top of it.
     let background = canvas_background(root);
     let (w, h) = (canvas.width as f32, canvas.height as f32);
@@ -189,18 +192,23 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut Fonts, root: &LayoutBox, scale: f32
         canvas.fill_rect(0.0, 0.0, w, h, pixel(background), background.a);
     }
 
+    // Is the vertical range from `top` to `bottom` (CSS pixels) in the window?
+    // The check converts both ends to device pixels and compares them with the canvas
+    // height `h`. A command that ends above row 0 or starts below the last row is skipped.
+    let visible =
+        |top: f32, bottom: f32| (bottom + offset_y) * scale > 0.0 && (top + offset_y) * scale < h;
+
     // Run the commands in list order, so later commands draw over earlier ones.
     for command in build_display_list(root) {
         match command {
             DisplayCommand::FillRect { rect, color } => {
-                // No scrolling yet: skip what is below the window.
-                if rect.y * scale > h {
+                if !visible(rect.y, rect.y + rect.height) {
                     continue;
                 }
-                // Multiply each position and size by the scale to get device pixels.
+                // Only y gets the offset: the page scrolls vertically only.
                 canvas.fill_rect(
                     rect.x * scale,
-                    rect.y * scale,
+                    (rect.y + offset_y) * scale,
                     rect.width * scale,
                     rect.height * scale,
                     pixel(color),
@@ -214,15 +222,15 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut Fonts, root: &LayoutBox, scale: f32
                 font,
                 color,
             } => {
-                // No scrolling yet: skip what is below the window.
-                if y * scale > h {
+                // A line of text is never more than about 1.5 times its font size high.
+                if !visible(y, y + font.size * 1.5) {
                     continue;
                 }
                 // The font size scales too. The canvas rasterizes the glyphs at the device
                 // size, so the edges are sharp on a high-density screen.
                 canvas.draw_text(
                     fonts.get(font.bold, font.italic),
-                    (x * scale, y * scale),
+                    (x * scale, (y + offset_y) * scale),
                     text,
                     font.size * scale,
                     pixel(color),
@@ -378,7 +386,7 @@ mod tests {
         let mut fonts = Fonts::load().unwrap();
         let layout = layout_document(&styled, &mut fonts, 20.0);
         let mut canvas = Canvas::new(40, 40);
-        draw(&mut canvas, &mut fonts, &layout, 2.0);
+        draw(&mut canvas, &mut fonts, &layout, 2.0, 0.0);
         // At scale 2, the 10px high div fills the first 20 pixel rows.
         assert_eq!(canvas.pixels[0], 0x00FF_0000);
         assert_eq!(canvas.pixels[19 * 40 + 39], 0x00FF_0000);

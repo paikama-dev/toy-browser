@@ -19,6 +19,7 @@ The terms that the code comments and the chapters use.
 - **Border box**: the content area plus the padding and the border of a box. The background fills it.
 - **Border**: the line around the padding of a box. It has a width on each side.
 - **Box model**: the four nested areas of a box: the content area, the padding, the border, and the margin.
+- **Browser shell**: the part of the browser around the page, for example the scroll position and the window size.
 - **Canvas background**: the color of the area outside all boxes. It comes from `<html>`, or else from `<body>`.
 - **Cascade order**: the sort order of declarations: importance, origin, specificity, then source order.
 - **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
@@ -74,6 +75,7 @@ The terms that the code comments and the chapters use.
 - **Inline style**: declarations in the `style` attribute of one element, for example `<p style="color: red">`.
 - **Insertion mode**: the state of the tree builder. It tells where in the page the builder is, for example "in head".
 - **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
+- **Layout cache**: the last layout that a page keeps. The page makes a new layout only when the viewport width changes.
 - **Layout**: the stage that gives each box a position and a size, from the style tree and the window width.
 - **Layout tree**: the tree of boxes that layout makes. Each box has a position, a size, and its edges.
 - **Line box**: one line of inline content. It is as tall as its highest ascent plus its deepest descent.
@@ -112,6 +114,8 @@ The terms that the code comments and the chapters use.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
 - **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
 - **Screenshot**: an image file of one frame. This browser draws it without a window.
+- **Scroll position**: the page y that shows at the top of the viewport.
+- **Scrolling**: moving the page up or down in the window, so that another part of it shows.
 - **Selector matching**: the test that tells if a selector applies to an element.
 - **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
 - **Shorthand property**: a property that sets several longhand properties, for example `margin` or `border`.

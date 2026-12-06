@@ -135,7 +135,7 @@ impl Node {
 
     /// Adds all elements with the tag `tag` to `out`, in document order.
     ///
-    /// For example, `main.rs` uses it to find all `<style>` elements.
+    /// For example, `page.rs` uses it to find all `<style>` elements.
     pub fn find_all<'a>(&'a self, tag: &str, out: &mut Vec<&'a Node>) {
         if self.tag() == Some(tag) {
             out.push(self);

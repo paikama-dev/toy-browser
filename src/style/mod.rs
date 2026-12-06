@@ -70,22 +70,21 @@ pub fn user_agent_stylesheet() -> Stylesheet {
 
 /// A DOM node with its computed style.
 ///
-/// The style tree borrows the DOM: `node` points into the DOM tree. The lifetime `'a`
-/// makes sure that the DOM lives as long as the style tree.
-pub struct StyledNode<'a> {
-    /// The DOM node (element, text, or document). Its DOM children also include the nodes
-    /// that are not shown. Use `children` below.
-    pub node: &'a Node,
+/// The style tree owns its data: `node` is a copy of the DOM node without its children.
+/// Then a loaded page can keep its style tree without a borrow of the DOM.
+pub struct StyledNode {
+    /// The DOM node (element, text, or document), without its children.
+    pub node: Node,
     /// The computed value of each supported property.
     pub style: ComputedStyle,
     /// The styled children. A child with `display: none` or a comment is not here.
-    pub children: Vec<StyledNode<'a>>,
+    pub children: Vec<StyledNode>,
 }
 
 /// Makes the style tree for `document`. `sheets` lists each stylesheet with its origin.
 ///
 /// The order of `sheets` is the source order: for equal specificity, a later stylesheet wins.
-pub fn style_tree<'a>(document: &'a Node, sheets: &[(Origin, &Stylesheet)]) -> StyledNode<'a> {
+pub fn style_tree(document: &Node, sheets: &[(Origin, &Stylesheet)]) -> StyledNode {
     // The document itself is not an element. It acts as a block with initial values.
     let root_style = ComputedStyle {
         display: Display::Block,
@@ -100,9 +99,17 @@ pub fn style_tree<'a>(document: &'a Node, sheets: &[(Origin, &Stylesheet)]) -> S
         .filter_map(|child| build(child, &root_style, &mut ancestors, sheets))
         .collect();
     StyledNode {
-        node: document,
+        node: shallow_copy(document),
         style: root_style,
         children,
+    }
+}
+
+/// Copies a node without its children.
+fn shallow_copy(node: &Node) -> Node {
+    Node {
+        kind: node.kind.clone(),
+        children: Vec::new(),
     }
 }
 
@@ -115,12 +122,12 @@ fn build<'a>(
     parent: &ComputedStyle,
     ancestors: &mut Vec<&'a Element>,
     sheets: &[(Origin, &Stylesheet)],
-) -> Option<StyledNode<'a>> {
+) -> Option<StyledNode> {
     let element = match &node.kind {
         // Text has no style of its own. It inherits from its parent element.
         NodeKind::Text(_) => {
             return Some(StyledNode {
-                node,
+                node: shallow_copy(node),
                 style: ComputedStyle::inherit(parent),
                 children: Vec::new(),
             });
@@ -148,7 +155,7 @@ fn build<'a>(
     ancestors.pop();
 
     Some(StyledNode {
-        node,
+        node: shallow_copy(node),
         style,
         children,
     })
@@ -238,7 +245,7 @@ fn cascade(
     specified
 }
 
-impl StyledNode<'_> {
+impl StyledNode {
     /// Returns the tree as indented text. Each element shows the properties that do not
     /// have their initial value. `--dump-style` uses this.
     pub fn dump(&self) -> String {

@@ -1,13 +1,13 @@
 //! The native window.
 //!
 //! `winit` opens a macOS window and sends us events: the window changed size, the
-//! window must be drawn again, the user closed the window. This module lays out the page
-//! for the window width, paints it into a `Canvas` for each frame, and copies the frame
-//! to the window with `softbuffer`.
+//! window must be drawn again, the mouse wheel turned, a key was pressed. This module turns
+//! those events into calls on the `Browser`, and copies each rendered frame to the
+//! window with `softbuffer`.
 //!
 //! ```text
-//! operating system ──events──> winit event loop ──> App::window_event ──> App::redraw
-//! window <──present── softbuffer surface <──copy── Canvas pixels <──paint──┘
+//! operating system ──events──> winit event loop ──> App::window_event ──> Browser
+//! window <──present── softbuffer surface <──copy── Canvas pixels <──render──┘
 //! ```
 //!
 //! Event loop. A GUI program does not run from top to bottom and stop. It waits for an
@@ -23,22 +23,16 @@
 //! used, then red, green, and blue, each 0 to 255. The `Canvas` uses the same format,
 //! so the frame copies with no conversion.
 //!
-//! Device scale factor. The window size from `winit` is in physical pixels (the dots of
-//! the display). Layout positions and font sizes are in logical pixels. On a Retina
-//! display one logical pixel is two physical pixels, so we multiply by the scale factor.
-//! A logical pixel is also called a CSS pixel. The canvas is in physical pixels, so
-//! text and edges stay sharp.
+//! Device scale factor. Positions from `winit` are in physical pixels. On a Retina
+//! display one CSS pixel is two physical pixels, so we divide by the scale factor.
+//! The canvas is in physical pixels, so text and edges stay sharp.
 //!
 //! Redraw requests. The program does not draw at once after a change. It asks for a
 //! redraw, and the operating system sends a `RedrawRequested` event when it is time to
 //! draw. Many changes before that event give only one redraw.
 //!
-//! Layout. The layout depends on the window width. The app keeps the last layout, and lays
-//! out the page again only when the width changes. There is no scrolling, so the text
-//! below the bottom edge is not visible.
-//!
-//! Screenshots. `render` draws one frame into a canvas and does not use the window. So the
-//! `--screenshot` option can draw a frame on a machine with no display.
+//! Keys:
+//! - Arrow up and down, Page Up and Page Down, Space, Home, End: scroll.
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -46,14 +40,12 @@ use std::rc::Rc;
 use softbuffer::{Context, Surface};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, KeyEvent, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-use crate::canvas::{Canvas, Fonts};
-use crate::layout::{LayoutBox, layout_document};
-use crate::paint;
-use crate::style::StyledNode;
+use crate::browser::Browser;
 
 /// Window size in logical pixels.
 /// A logical pixel is a CSS pixel. On a Retina display the window is 2048 by 1536
@@ -61,6 +53,8 @@ use crate::style::StyledNode;
 pub const WINDOW_WIDTH: f64 = 1024.0;
 /// Window height in logical pixels. See `WINDOW_WIDTH`.
 pub const WINDOW_HEIGHT: f64 = 768.0;
+/// The distance that one step of a mouse wheel or one arrow key scrolls, in CSS pixels.
+const SCROLL_STEP: f32 = 40.0;
 
 /// Objects that exist only while the window is open.
 struct WindowState {
@@ -73,34 +67,24 @@ struct WindowState {
     surface: Surface<Rc<Window>, Rc<Window>>,
 }
 
-/// The application: the style tree, the fonts, and the window state. `winit` calls its
+/// The application: the browser plus the window state. `winit` calls its
 /// `ApplicationHandler` methods for each event.
-///
-/// The app borrows the style tree, which lives in `main`. The lifetime `'a` makes sure that
-/// the style tree lives as long as the app.
-pub struct App<'a> {
-    /// The text for the title bar of the window.
-    title: String,
-    /// The style tree of the page. Layout reads it.
-    styled: &'a StyledNode<'a>,
-    /// The four font faces. Layout measures the text with them, and `render` draws it.
-    fonts: Fonts,
-    /// The last layout. Layout depends on the window width, so a resize makes a new layout.
-    layout: Option<LayoutBox>,
+pub struct App {
+    /// The browser: the page, the scroll position, and rendering.
+    browser: Browser,
     /// `None` before `resumed` creates the window.
     state: Option<WindowState>,
+    /// The page title in the window title bar. The title changes only when a page loads.
+    title: Option<String>,
 }
 
-impl<'a> App<'a> {
-    /// Makes the app. The window does not exist yet: `resumed` makes it when the event
-    /// loop starts.
-    pub fn new(title: String, styled: &'a StyledNode<'a>, fonts: Fonts) -> App<'a> {
+impl App {
+    /// Makes an app for `browser`. The window does not exist yet: `resumed` creates it.
+    pub fn new(browser: Browser) -> App {
         App {
-            title,
-            styled,
-            fonts,
-            layout: None,
+            browser,
             state: None,
+            title: None,
         }
     }
 
@@ -117,25 +101,9 @@ impl<'a> App<'a> {
         // The scale factor is physical pixels per CSS pixel: 2.0 on a Retina display.
         // It can change when the window moves to another display.
         let scale = state.window.scale_factor() as f32;
-
-        // The viewport width in CSS pixels.
-        let viewport_width = size.width as f32 / scale;
-        // Use the last layout if the width did not change. Otherwise lay out the page again
-        // for the new width. `take` moves the layout out of `self.layout`.
-        let layout = match self.layout.take() {
-            Some(layout) if layout.content.width == viewport_width => layout,
-            _ => layout_document(self.styled, &mut self.fonts, viewport_width),
-        };
-        // Draw the frame into a canvas with the size of the window.
-        let canvas = render(
-            &mut self.fonts,
-            &layout,
-            size.width as usize,
-            size.height as usize,
-            scale,
-        );
-        // Keep the layout for the next frame.
-        self.layout = Some(layout);
+        let canvas = self
+            .browser
+            .render(size.width as usize, size.height as usize, scale);
 
         // Make the frame buffer the same size as the window, and so the same size as
         // the canvas. `copy_from_slice` below panics if the two sizes differ.
@@ -157,9 +125,60 @@ impl<'a> App<'a> {
             eprintln!("cannot show pixel buffer: {e}");
         }
     }
+
+    /// Draws again, and shows the page title in the window title bar.
+    ///
+    /// Call this after each change to the browser state. It does not draw at once: it
+    /// asks `winit` for a `RedrawRequested` event.
+    fn changed(&mut self) {
+        if let Some(state) = &self.state {
+            // Set the title only when it changes. A call to the window system costs time.
+            if self.title.as_deref() != Some(self.browser.title()) {
+                self.title = Some(self.browser.title().to_string());
+                state
+                    .window
+                    .set_title(&format!("Toy Browser — {}", self.browser.title()));
+            }
+            state.window.request_redraw();
+        }
+    }
+
+    /// Returns the device scale factor: physical pixels per CSS pixel. Returns 1.0 when
+    /// there is no window yet.
+    fn scale(&self) -> f32 {
+        self.state
+            .as_ref()
+            .map_or(1.0, |s| s.window.scale_factor() as f32)
+    }
+
+    /// Handles one key press: a scroll key. Keys that do nothing return early, so they do
+    /// not cause a redraw.
+    fn key(&mut self, event: &KeyEvent) {
+        let browser = &mut self.browser;
+        // The logical key is the key after the keyboard layout applies: "[" on a US
+        // layout. It is not the physical position of the key.
+        let key = event.logical_key.as_ref();
+
+        // One "page" is 90% of the viewport. The 10% that stays on screen lets the
+        // reader find the place where they stopped.
+        let page = browser.viewport_height() * 0.9;
+        // `f32::MIN` and `f32::MAX` scroll to the top and the bottom. `scroll_by`
+        // clamps the result to the page.
+        let dy = match key {
+            Key::Named(NamedKey::ArrowDown) => SCROLL_STEP,
+            Key::Named(NamedKey::ArrowUp) => -SCROLL_STEP,
+            Key::Named(NamedKey::PageDown | NamedKey::Space) => page,
+            Key::Named(NamedKey::PageUp) => -page,
+            Key::Named(NamedKey::Home) => f32::MIN,
+            Key::Named(NamedKey::End) => f32::MAX,
+            _ => return,
+        };
+        browser.scroll_by(dy);
+        self.changed();
+    }
 }
 
-impl ApplicationHandler for App<'_> {
+impl ApplicationHandler for App {
     /// The app can show windows now. On macOS this occurs one time, at start.
     /// Creates the window, the `softbuffer` context, and the surface.
     /// Panics if the operating system cannot create them, because the app cannot run.
@@ -170,7 +189,7 @@ impl ApplicationHandler for App<'_> {
         }
         // `LogicalSize` is in CSS pixels. winit multiplies it by the scale factor.
         let attributes = Window::default_attributes()
-            .with_title(format!("Toy Browser — {}", self.title))
+            .with_title(format!("Toy Browser — {}", self.browser.title()))
             .with_inner_size(LogicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT));
         let window = Rc::new(
             event_loop
@@ -189,42 +208,33 @@ impl ApplicationHandler for App<'_> {
     }
 
     /// Handles one event for the window. `winit` calls this from the event loop.
-    /// A change of size asks for a redraw. A redraw request draws a new frame.
+    /// Each branch updates the browser and asks for a redraw if the screen changes.
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             // The user clicked the close button. Stop the event loop, so `run_app` returns.
             WindowEvent::CloseRequested => event_loop.exit(),
-            // A new size or a new scale factor needs a new frame of a different size.
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                // Ask for a redraw. The `RedrawRequested` event comes later.
-                if let Some(state) = &self.state {
-                    state.window.request_redraw();
-                }
-            }
             // The operating system asks for a new frame: after a redraw request, when the
             // window first shows, or when a hidden part of the window shows again.
             WindowEvent::RedrawRequested => self.redraw(),
+            // A new size or a new scale factor needs a new frame of a different size.
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.changed(),
+            // A held key repeats with more `Pressed` events. `Released` does nothing here.
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                self.key(&event);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                // winit gives a positive y when the content must move down (scroll up).
+                // A mouse wheel gives lines. A trackpad gives physical pixels, so divide
+                // by the scale factor to get CSS pixels.
+                let dy = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => -y * SCROLL_STEP,
+                    MouseScrollDelta::PixelDelta(p) => -(p.y as f32) / self.scale(),
+                };
+                self.browser.scroll_by(dy);
+                self.changed();
+            }
             // Ignore all other events, for example focus changes.
             _ => {}
         }
     }
-}
-
-/// Draws one frame of the page into a new canvas.
-///
-/// `width` and `height` are in physical pixels. `scale` is the number of physical pixels in one
-/// CSS pixel (2 on a Retina display). This function does not use a window, so the
-/// `--screenshot` option can use it too.
-pub fn render(
-    fonts: &mut Fonts,
-    layout: &LayoutBox,
-    width: usize,
-    height: usize,
-    scale: f32,
-) -> Canvas {
-    // A new canvas with the size of the frame, in physical pixels.
-    let mut canvas = Canvas::new(width, height);
-    // Paint the page: make the display list and run its commands on the canvas.
-    paint::draw(&mut canvas, fonts, layout, scale);
-    canvas
 }

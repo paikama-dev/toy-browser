@@ -357,3 +357,21 @@ CSS takes it from the `<html>` element, or else from `<body>`. So `body { backgr
 (the paint data in `LayoutBox` and `Fragment`), in this order.
 
 **Try:** `cargo run -- --dump-paint https://example.com`, then `cargo run -- --screenshot /tmp/page.png https://example.com`
+
+### 17. Keep a loaded page and scroll it
+
+Most pages are taller than the window. The window shows one part of the page, the viewport, and the user scrolls to see the rest.
+Before this step, `main` ran each stage one time, and the window borrowed the style tree from `main`.
+Now a `Page` keeps the result of each stage for one URL: the DOM, the author stylesheet, the style tree, and the last layout.
+The style tree now owns a copy of each DOM node without its children, so the page can keep the DOM and the style tree together.
+Layout depends on the window width, so the page makes a new layout only when the width changes.
+The `Browser` is the shell around the page. It keeps the scroll position and the viewport size, and it renders each frame.
+The scroll value is the page y that shows at the top of the viewport. It stays between 0 and the page height less the viewport height.
+Scrolling does not change the layout. Paint moves the page up by the scroll value, and skips commands that are fully outside the window.
+The window turns the arrow keys, Page Up, Page Down, Space, Home, End, and the mouse wheel into calls to `scroll_by`.
+The browser has no window code, so `--screenshot` and the tests can use it too.
+
+**Read:** `src/page.rs` (`Page::load` and `Page::layout`), `src/browser.rs` (`scroll_by` and `render`), `src/paint.rs`
+(`offset_y` in `draw`), `src/app.rs` (`key` and `MouseWheel`), in this order.
+
+**Try:** `cargo run -- --screenshot /tmp/scrolled.png --scroll 400 https://en.wikipedia.org/wiki/Web_browser`
