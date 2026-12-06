@@ -38,6 +38,7 @@ The terms that the code comments and the chapters use.
 - **Declaration**: one `property: value` pair in a rule, for example `margin: 0 8px`.
 - **Descent**: the distance from the baseline to the bottom of a line. The tail of "g" goes into it.
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
+- **Display list**: a flat list of drawing commands in paint order, for example "draw this text here".
 - **display**: the CSS property that tells how an element takes part in layout: `block`, `inline`, or `none`.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
 - **Doctype**: the `<!doctype html>` line at the start of a page. It tells the browser that the page uses modern HTML.
@@ -82,8 +83,11 @@ The terms that the code comments and the chapters use.
 - **Margin collapsing**: two adjacent vertical margins overlap. The gap is the larger margin, not the sum of both.
 - **Margin**: the clear space outside the border, between a box and its neighbors.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
+- **Opacity**: how much a color covers the pixels below it, from 0 (invisible) to 255 (full cover).
 - **Origin**: the source of a stylesheet: the user agent (the browser), the author (the page), or the `style` attribute.
 - **Padding**: the space between the content area and the border of a box.
+- **Paint order**: the order of the drawing commands. A later command draws over an earlier one.
+- **Paint**: the stage that changes the layout tree into drawing commands and runs them on the canvas.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
 - **Percent-encoding**: writing a byte as '%' and two hex digits, for example `%20` for a space.
 - **Physical pixel**: one dot of the display.

@@ -25,6 +25,7 @@ flowchart LR
     css["CSS parser"]
     style["style: match, cascade, compute"]
     layout["layout: boxes"]
+    paint["paint: display list"]
     canvas["canvas: pixels"]
     window["window"]
     png["PNG file"]
@@ -35,7 +36,8 @@ flowchart LR
     tree -->|DOM| style
     css -->|rules| style
     style -->|style tree| layout
-    layout -->|text positions| canvas
+    layout -->|layout tree| paint
+    paint -->|commands| canvas
     canvas -->|frame| window
     canvas -->|frame| png
 ```
@@ -317,3 +319,22 @@ The window now draws each run of text at its layout position, in black. There is
 `Stack`), `src/layout/inline.rs` (`LineBuilder`), `src/app.rs` (`render` and `draw_box`), in this order.
 
 **Try:** `cargo run -- --dump-layout https://example.com`
+
+### 15. Paint text from a display list
+
+Layout gives each box a position, but it does not draw. Paint changes the layout tree into pixels.
+Paint has two steps. First, it makes a display list: a flat list of drawing commands in paint order.
+Then it runs the commands on the canvas. A later command draws over an earlier one.
+The list keeps the two steps apart. The first step knows CSS boxes, and the second step knows pixels.
+Real browsers use the same split, so they can send the list to another thread or to the GPU.
+In this step, the list has only text commands. Each command has a position, a font, and a color.
+The text color comes from the computed `color` property, so links are blue and inherited colors work.
+The color has an alpha. The canvas multiplies the glyph coverage by this alpha, so text can be partly transparent.
+Layout now joins two words into one fragment only when they have the same font and the same color.
+`draw` multiplies each position and font size by the scale factor, so the text stays sharp on a Retina display.
+Text below the window is not drawn. There is no scrolling yet.
+
+**Read:** `src/paint.rs` (`DisplayCommand`, `build_display_list`, and `draw`), `src/canvas.rs` (the `opacity` of
+`draw_text`), `src/layout/inline.rs` (the fragment color), in this order.
+
+**Try:** `cargo run -- --dump-paint https://example.com`

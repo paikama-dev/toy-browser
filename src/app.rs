@@ -2,12 +2,12 @@
 //!
 //! `winit` opens a macOS window and sends us events: the window changed size, the
 //! window must be drawn again, the user closed the window. This module lays out the page
-//! for the window width, draws the text into a `Canvas` for each frame, and copies the
-//! frame to the window with `softbuffer`.
+//! for the window width, paints it into a `Canvas` for each frame, and copies the frame
+//! to the window with `softbuffer`.
 //!
 //! ```text
 //! operating system ──events──> winit event loop ──> App::window_event ──> App::redraw
-//! window <──present── softbuffer surface <──copy── Canvas pixels <──draw text──┘
+//! window <──present── softbuffer surface <──copy── Canvas pixels <──paint──┘
 //! ```
 //!
 //! Event loop. A GUI program does not run from top to bottom and stop. It waits for an
@@ -27,7 +27,7 @@
 //! the display). Layout positions and font sizes are in logical pixels. On a Retina
 //! display one logical pixel is two physical pixels, so we multiply by the scale factor.
 //! A logical pixel is also called a CSS pixel. The canvas is in physical pixels, so
-//! text stays sharp.
+//! text and edges stay sharp.
 //!
 //! Redraw requests. The program does not draw at once after a change. It asks for a
 //! redraw, and the operating system sends a `RedrawRequested` event when it is time to
@@ -50,8 +50,9 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
-use crate::canvas::{BLACK, Canvas, Fonts, WHITE};
+use crate::canvas::{Canvas, Fonts};
 use crate::layout::{LayoutBox, layout_document};
+use crate::paint;
 use crate::style::StyledNode;
 
 /// Window size in logical pixels.
@@ -214,8 +215,6 @@ impl ApplicationHandler for App<'_> {
 /// `width` and `height` are in physical pixels. `scale` is the number of physical pixels in one
 /// CSS pixel (2 on a Retina display). This function does not use a window, so the
 /// `--screenshot` option can use it too.
-///
-/// This step draws only the text, in black. A later step adds colors, backgrounds, and borders.
 pub fn render(
     fonts: &mut Fonts,
     layout: &LayoutBox,
@@ -225,38 +224,7 @@ pub fn render(
 ) -> Canvas {
     // A new canvas with the size of the frame, in physical pixels.
     let mut canvas = Canvas::new(width, height);
-    // Start the frame with a white background.
-    canvas.clear(WHITE);
-    // Draw the text of each box, from the root of the layout tree down.
-    draw_box(&mut canvas, fonts, layout, scale);
+    // Paint the page: make the display list and run its commands on the canvas.
+    paint::draw(&mut canvas, fonts, layout, scale);
     canvas
-}
-
-/// Draws the text of the box `b` and of its descendants, in black.
-///
-/// Layout positions and font sizes are in CSS pixels. This function multiplies them by
-/// `scale` to get physical pixels.
-fn draw_box(canvas: &mut Canvas, fonts: &mut Fonts, b: &LayoutBox, scale: f32) {
-    for line in &b.lines {
-        // No scrolling yet, so lines below the window are not drawn.
-        if line.rect.y * scale > canvas.height as f32 {
-            return;
-        }
-        for f in &line.fragments {
-            // Each fragment uses the face of its font: regular, bold, italic, or bold italic.
-            let font = fonts.get(f.font.bold, f.font.italic);
-            // Multiply the CSS pixel values by the scale to get physical pixels.
-            canvas.draw_text(
-                font,
-                f.x * scale,
-                f.y * scale,
-                &f.text,
-                f.font.size * scale,
-                BLACK,
-            );
-        }
-    }
-    for child in &b.children {
-        draw_box(canvas, fonts, child, scale);
-    }
 }

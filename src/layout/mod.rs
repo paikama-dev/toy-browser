@@ -7,8 +7,7 @@
 //! The style tree tells what each element looks like: its font, its color, its margins.
 //! It does not tell where the element goes on the page. Layout computes that. Its input is
 //! the style tree and the width of the window. Its output is the layout tree: one box for
-//! each visible element, with a position and a size. The window draws the text of the layout
-//! tree.
+//! each visible element, with a position and a size. Paint reads the layout tree and draws it.
 //!
 //! The coordinate system: the origin `(0, 0)` is the top-left corner of the page. x grows
 //! to the right. y grows down, so a box lower on the page has a larger y. The page can be
@@ -67,6 +66,8 @@ mod block;
 mod inline;
 
 use std::fmt::Write;
+
+use crate::css::Color;
 
 pub use block::layout_document;
 
@@ -157,6 +158,8 @@ pub struct Fragment {
     pub width: f32,
     /// The font face and size of the text.
     pub font: FontStyle,
+    /// The text color.
+    pub color: Color,
 }
 
 /// The font properties that change glyph shapes and widths.
@@ -273,7 +276,7 @@ impl std::fmt::Display for Rect {
 ///
 /// Example: `r1(36.666)` is `36.7`. Font metrics give long fractions, which make dumps
 /// hard to read and make tests depend on small float errors.
-fn r1(x: f32) -> f32 {
+pub(crate) fn r1(x: f32) -> f32 {
     (x * 10.0).round() / 10.0
 }
 

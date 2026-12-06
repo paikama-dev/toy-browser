@@ -6,7 +6,7 @@
 //!
 //! The DOM tells what the page contains. The stylesheets tell how each part looks. The style
 //! stage joins the two: for each DOM node, it finds the value of each CSS property. Layout and
-//! `--dump-style` read only the style tree. They do not read CSS rules.
+//! paint then read only the style tree. They do not read CSS rules.
 //!
 //! For each element:
 //! 1. Matching. Find the rules with a selector that matches the element.

@@ -150,7 +150,6 @@ impl LineBuilder<'_> {
     /// Example: `"  one \n two"` gives the words `one` and `two`, with one space before
     /// each. The space before `one` shows only if a word comes before it on the line.
     fn add_text(&mut self, text: &str, style: &ComputedStyle) {
-        let font = font_style(style);
         // Whitespace at the start separates this text from the word before it, also when
         // that word is in another element: `<b>a</b> b`.
         if text.starts_with(is_html_whitespace) {
@@ -163,7 +162,7 @@ impl LineBuilder<'_> {
             if i > 0 {
                 self.pending_space = true;
             }
-            self.add_word(word, font, true);
+            self.add_word(word, style, true);
         }
         if text.ends_with(is_html_whitespace) {
             self.pending_space = true;
@@ -184,7 +183,7 @@ impl LineBuilder<'_> {
                 self.finish_line(Some(font));
             }
             if !segment.is_empty() {
-                self.add_word(segment, font, false);
+                self.add_word(segment, style, false);
             }
         }
     }
@@ -193,7 +192,8 @@ impl LineBuilder<'_> {
     ///
     /// The word gets an x position relative to the line start. Its y position is set when the
     /// line is finished.
-    fn add_word(&mut self, word: &str, font: FontStyle, wrap: bool) {
+    fn add_word(&mut self, word: &str, style: &ComputedStyle, wrap: bool) {
+        let font = font_style(style);
         // Measure the word: the sum of the advance widths of its glyphs at this size.
         let face = self.fonts.get(font.bold, font.italic);
         let width = face.measure(word, font.size);
@@ -219,6 +219,7 @@ impl LineBuilder<'_> {
                 y: 0.0, // Set when the line is finished.
                 width,
                 font,
+                color: style.color,
             },
             space_before: space > 0.0,
         });
@@ -282,8 +283,8 @@ impl LineBuilder<'_> {
             // above the baseline, so a small word starts lower than a big word.
             f.y = self.line_top + ascent - face.ascent(f.font.size);
             match fragments.last_mut() {
-                // Join words with the same font. Then there are fewer fragments to draw.
-                Some(last) if last.font == f.font => {
+                // Join words with the same font and color. Then there are fewer fragments to draw.
+                Some(last) if last.font == f.font && last.color == f.color => {
                     if word.space_before {
                         last.text.push(' ');
                     }

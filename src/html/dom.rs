@@ -46,7 +46,7 @@ pub enum NodeKind {
     Element(Element),
     /// Text content, with character references already decoded. Whitespace is as in the source.
     Text(String),
-    /// The content of a comment. The style stage ignores comments.
+    /// The content of a comment. Layout and paint ignore comments.
     Comment(String),
 }
 

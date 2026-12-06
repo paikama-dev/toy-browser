@@ -2,7 +2,7 @@
 //!
 //! The window shows a grid of pixels. Each pixel is one `u32` in the format
 //! `0x00RRGGBB`. This module draws text into that grid.
-//! Layout measures text with the fonts of this module.
+//! All later stages (layout, paint) end here.
 //!
 //! ```text
 //! draw_text   (positions in device pixels, as f32)
@@ -53,8 +53,6 @@ pub type Color = u32;
 
 /// The color white: red, green, and blue at their maximum.
 pub const WHITE: Color = 0x00FF_FFFF;
-/// The color black: red, green, and blue at 0.
-pub const BLACK: Color = 0x0000_0000;
 
 /// A font file plus a cache of glyphs that we rasterized before.
 ///
@@ -187,16 +185,16 @@ impl Canvas {
 
     /// Draws one line of text. `(x, y)` is the top-left corner of the line box.
     ///
-    /// `size` is the font size in device pixels. The text does not wrap: layout splits the text
-    /// into lines first.
+    /// `size` is the font size in device pixels. `opacity` multiplies the coverage of
+    /// each glyph. The text does not wrap: layout splits lines before it calls this.
     pub fn draw_text(
         &mut self,
         font: &mut Font,
-        x: f32,
-        y: f32,
+        (x, y): (f32, f32),
         text: &str,
         size: f32,
         color: Color,
+        opacity: u8,
     ) {
         // Glyph positions are relative to the baseline, so find the baseline first.
         let baseline = y + font.ascent(size);
@@ -210,31 +208,36 @@ impl Canvas {
             // For a "g", `ymin` is negative: the bitmap goes below the baseline.
             let left = (pen_x + metrics.xmin as f32).round() as i32;
             let top = (baseline - metrics.height as f32 - metrics.ymin as f32).round() as i32;
-            // Mix the glyph into the pixels, with its coverage as the alpha of `color`.
-            self.blend_glyph(left, top, metrics.width, metrics.height, bitmap, color);
+            let glyph = Glyph {
+                left,
+                top,
+                width: metrics.width,
+                height: metrics.height,
+                coverage: bitmap,
+            };
+            self.blend_glyph(&glyph, color, opacity);
             pen_x += metrics.advance_width;
         }
     }
 
-    /// Blends one glyph into the canvas. `(left, top)` is the top-left corner of the glyph
-    /// bitmap on the canvas. `w` and `h` are the bitmap size, and `cov` holds `w * h`
-    /// coverage values, row by row. Each coverage value is the alpha for one pixel.
-    /// Pixels outside the canvas are skipped.
-    fn blend_glyph(&mut self, left: i32, top: i32, w: usize, h: usize, cov: &[u8], color: Color) {
-        for gy in 0..h {
+    /// Blends one glyph into the canvas. Each coverage value, times `opacity`, is the
+    /// alpha for one pixel. Pixels outside the canvas are skipped.
+    fn blend_glyph(&mut self, g: &Glyph, color: Color, opacity: u8) {
+        for gy in 0..g.height {
             // Glyph positions can be negative (text above the top edge), so use `i32`.
-            let py = top + gy as i32;
+            let py = g.top + gy as i32;
             if py < 0 || py >= self.height as i32 {
                 continue;
             }
-            for gx in 0..w {
-                let px = left + gx as i32;
+            for gx in 0..g.width {
+                let px = g.left + gx as i32;
                 if px < 0 || px >= self.width as i32 {
                     continue;
                 }
-                // The coverage at column `gx` and row `gy` of the bitmap: the same index formula as
-                // the pixel grid. A coverage of 0 means no ink, so the pixel does not change.
-                let alpha = cov[gy * w + gx];
+                // The glyph coverage and the color opacity together give the alpha.
+                // Both are 0 to 255, so the product divided by 255 is also 0 to 255.
+                let coverage = u32::from(g.coverage[gy * g.width + gx]);
+                let alpha = (coverage * u32::from(opacity) / 255) as u8;
                 if alpha == 0 {
                     continue;
                 }
@@ -243,6 +246,21 @@ impl Canvas {
             }
         }
     }
+}
+
+/// A rasterized glyph at a pixel position.
+struct Glyph<'a> {
+    /// Canvas column of the left edge of the bitmap. Can be negative or past the edge.
+    left: i32,
+    /// Canvas row of the top edge of the bitmap. Can be negative or past the edge.
+    top: i32,
+    /// Bitmap width in pixels.
+    width: usize,
+    /// Bitmap height in pixels.
+    height: usize,
+    /// One value for each pixel: 0 is empty, 255 is full ink.
+    /// Row by row, `width` values in each row.
+    coverage: &'a [u8],
 }
 
 /// Mixes `fg` over `bg`. `alpha` 0 gives `bg`, 255 gives `fg`.
@@ -265,6 +283,9 @@ fn blend(bg: Color, fg: Color, alpha: u8) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The color black: all channels 0.
+    const BLACK: Color = 0x0000_0000;
 
     // Alpha 0 and 255 give the two input colors. Alpha 51 (20%) mixes each channel.
     #[test]

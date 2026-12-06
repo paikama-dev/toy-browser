@@ -31,8 +31,8 @@
 //! `font-size` it is a part of the parent font size, and for widths it waits for layout.
 //!
 //! A real browser computes several hundred properties. It shares one computed style between
-//! elements with the same style, to save memory. This toy supports the subset of properties that
-//! a simple block and inline layout needs.
+//! elements with the same style, to save memory. We support the subset of properties that our
+//! layout and paint use.
 
 use std::collections::HashMap;
 

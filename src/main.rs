@@ -17,21 +17,21 @@
 //!
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
 //! screenshots to PNG files, style (matching, cascade, inheritance, computed values), layout
-//! (block and inline). The window draws the text at its layout positions.
+//! (block and inline), paint (display list of colored text).
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
 //! many processes for security and the GPU for drawing. This toy has no JavaScript.
 //!
-//! Usage: `browser [--dump-dom] [--dump-css] [--dump-style] [--dump-layout] [--screenshot PATH]
-//! [URL]`
+//! Usage: `browser [--dump-dom] [--dump-css] [--dump-style] [--dump-layout] [--dump-paint]
+//! [--screenshot PATH] [URL]`
 //! - `--dump-dom` prints the DOM tree and does not open a window.
 //! - `--dump-css` prints the parsed CSS rules and does not open a window.
 //! - `--dump-style` prints the style tree and does not open a window.
 //! - `--dump-layout` prints the layout tree for a 1024px wide window and does not open a window.
+//! - `--dump-paint` prints the display list for a 1024px wide window and does not open a window.
 //! - `--screenshot PATH` renders one frame to a PNG file and does not open a window.
-//! - Without an option, the browser opens a window that shows the text of the page at its
-//!   layout positions.
+//! - Without an option, the browser opens a window that shows the page.
 //! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps
 //!   go to stdout.
 
@@ -41,6 +41,7 @@ mod css;
 mod html;
 mod layout;
 mod net;
+mod paint;
 mod screenshot;
 mod style;
 mod url;
@@ -70,6 +71,7 @@ fn run() -> Result<(), String> {
     let mut dump_css = false;
     let mut dump_style = false;
     let mut dump_layout = false;
+    let mut dump_paint = false;
     let mut screenshot_path = None;
     let mut input = None;
     // Read the options. `skip(1)` drops the program name. An option that takes a value
@@ -81,6 +83,7 @@ fn run() -> Result<(), String> {
             "--dump-css" => dump_css = true,
             "--dump-style" => dump_style = true,
             "--dump-layout" => dump_layout = true,
+            "--dump-paint" => dump_paint = true,
             "--screenshot" => {
                 screenshot_path = Some(args.next().ok_or("--screenshot needs a file path")?);
             }
@@ -149,13 +152,20 @@ fn run() -> Result<(), String> {
     }
     // Layout needs the fonts to measure text, so load them before any layout.
     let mut fonts = canvas::Fonts::load()?;
-    if dump_layout {
+    if dump_layout || dump_paint {
         // Layout depends on the viewport width, so the dump uses the default window width.
         let layout = layout::layout_document(&styled, &mut fonts, app::WINDOW_WIDTH as f32);
-        print!("{}", layout.dump());
+        if dump_layout {
+            print!("{}", layout.dump());
+        }
+        if dump_paint {
+            for command in paint::build_display_list(&layout) {
+                println!("{command}");
+            }
+        }
     }
     // A dump does not open a window, so the program stops after the dumps.
-    if dump_dom || dump_css || dump_style || dump_layout {
+    if dump_dom || dump_css || dump_style || dump_layout || dump_paint {
         return Ok(());
     }
 
