@@ -25,12 +25,14 @@ flowchart LR
     css["CSS parser"]
     canvas["canvas: pixels"]
     window["window"]
+    png["PNG file"]
     url --> fetch
     fetch -->|HTML text| tok
     tok -->|tokens| tree
     tree -->|visible text| canvas
     tree -->|style elements| css
     canvas -->|frame| window
+    canvas -->|frame| png
 ```
 
 ## Chapters
@@ -211,3 +213,22 @@ The browser does not apply the rules to the page yet. `--dump-css` prints them.
 levels of the parser and the error rules), `src/main.rs` (how the `<style>` text is collected), in this order.
 
 **Try:** `cargo run -- --dump-css https://example.com`
+
+### 10. Add --screenshot to save a frame as PNG
+
+To check the output of the browser, it is useful to save one frame as an image file.
+A screen capture tool needs a window and a permission from the operating system.
+This browser draws each frame into its own canvas, so it does not need the window to make an image.
+The new function `app::render` draws one frame into a canvas of a given size and scale.
+The window calls it for each redraw, and `--screenshot` calls it one time.
+The screenshot uses a scale of 2, as a Retina display does, so the PNG file is 2048 by 1536 pixels.
+PNG is a lossless image format. The file starts with a signature, then it has chunks.
+The `IHDR` chunk gives the size and the pixel format, and `IDAT` holds the compressed pixel rows.
+The `png` crate writes the chunks.
+`screenshot.rs` changes each `0x00RRGGBB` pixel into three bytes: red, green, and blue.
+With this option, the browser can run in tests and on a machine with no display.
+
+**Read:** `src/app.rs` (`render`), `src/screenshot.rs` (`save_png`), `src/main.rs` (the `--screenshot`
+option), in this order.
+
+**Try:** `cargo run -- --screenshot /tmp/page.png https://example.com`

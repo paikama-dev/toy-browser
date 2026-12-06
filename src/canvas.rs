@@ -128,7 +128,8 @@ impl Font {
 
 /// A grid of pixels that we draw into.
 ///
-/// The app renders each frame into a `Canvas`. Then the window copies its pixels.
+/// The browser renders each frame into a `Canvas`. Then the window or the PNG writer
+/// copies its pixels.
 pub struct Canvas {
     /// Number of pixels in one row.
     pub width: usize,

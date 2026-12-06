@@ -15,16 +15,17 @@
 //!    -> app (window) or screenshot (PNG file)
 //! ```
 //!
-//! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks.
-//! The window shows the visible text.
+//! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
+//! screenshots to PNG files. The window shows the visible text.
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
 //! many processes for security and the GPU for drawing. This toy has no JavaScript.
 //!
-//! Usage: `browser [--dump-dom] [--dump-css] [URL]`
+//! Usage: `browser [--dump-dom] [--dump-css] [--screenshot PATH] [URL]`
 //! - `--dump-dom` prints the DOM tree and does not open a window.
 //! - `--dump-css` prints the parsed CSS rules and does not open a window.
+//! - `--screenshot PATH` renders one frame to a PNG file and does not open a window.
 //! - Without an option, the browser opens a window that shows the visible text of the page.
 //! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps
 //!   go to stdout.
@@ -34,6 +35,7 @@ mod canvas;
 mod css;
 mod html;
 mod net;
+mod screenshot;
 mod url;
 
 use winit::event_loop::EventLoop;
@@ -42,6 +44,9 @@ use winit::event_loop::EventLoop;
 const DEFAULT_URL: &str = "https://example.com";
 /// The font file for all text. Arial is part of macOS.
 const FONT_PATH: &str = "/System/Library/Fonts/Supplemental/Arial.ttf";
+/// Scale factor for `--screenshot`. 2 is the scale of a Retina display.
+/// One CSS pixel becomes 2 by 2 pixels in the PNG file, so text looks sharp.
+const SCREENSHOT_SCALE: f32 = 2.0;
 
 /// Runs the browser. On an error, prints the message to stderr and exits with status 1.
 /// A status that is not 0 tells a shell script that the command failed.
@@ -52,19 +57,24 @@ fn main() {
     }
 }
 
-/// Reads the command line, loads the URL, and does one of two things: prints dumps, or opens a
-/// window. Returns `Err` for a bad option, a bad URL, a missing font, a failed load, or a window
-/// error.
+/// Reads the command line, loads the URL, and does one of three things: prints dumps,
+/// writes a screenshot, or opens a window. Returns `Err` for a bad option, a bad URL,
+/// a missing font, a failed load, or a window error.
 fn run() -> Result<(), String> {
     let mut dump_dom = false;
     let mut dump_css = false;
+    let mut screenshot_path = None;
     let mut input = None;
-    // Read the options. `skip(1)` drops the program name. A word that does not start with "--"
-    // is the URL.
-    for arg in std::env::args().skip(1) {
+    // Read the options. `skip(1)` drops the program name. An option that takes a value
+    // reads it with `args.next()`. A word that does not start with "--" is the URL.
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "--dump-dom" => dump_dom = true,
             "--dump-css" => dump_css = true,
+            "--screenshot" => {
+                screenshot_path = Some(args.next().ok_or("--screenshot needs a file path")?);
+            }
             flag if flag.starts_with("--") => return Err(format!("unknown option: {flag}")),
             _ => input = Some(arg),
         }
@@ -117,10 +127,31 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
+    // The dumps draw no text, so load the font after them. The screenshot and the window
+    // both need it.
+    let mut font = canvas::Font::load(FONT_PATH)?;
+
+    // Screenshot mode: render one frame into memory and save it as a PNG file.
+    // There is no window, so this works in tests and on a machine with no display.
+    if let Some(path) = screenshot_path {
+        // The canvas size is in device pixels: the window size in CSS pixels times the scale.
+        let width = (app::WINDOW_WIDTH as f32 * SCREENSHOT_SCALE) as usize;
+        let height = (app::WINDOW_HEIGHT as f32 * SCREENSHOT_SCALE) as usize;
+        // Draw the visible text as the window does, but at `SCREENSHOT_SCALE`.
+        let canvas = app::render(
+            &mut font,
+            &document.visible_text(),
+            width,
+            height,
+            SCREENSHOT_SCALE,
+        );
+        screenshot::save_png(&canvas, &path)?;
+        eprintln!("saved {width}x{height} screenshot to {path}");
+        return Ok(());
+    }
+
     // The window title is the text of `<title>`. A page without a title shows its URL.
     let title = document.title().unwrap_or_else(|| response.url.to_string());
-    // Load the font first. Then a missing font file gives an error before the window opens.
-    let font = canvas::Font::load(FONT_PATH)?;
     // Window mode: hand control to the winit event loop. `run_app` returns only when the
     // window closes. Until then, winit calls the methods of `app` for each event.
     let mut app = app::App::new(title, document.visible_text(), font);

@@ -36,6 +36,9 @@
 //! Line wrapping. The text has long lines, and the window has a fixed width. `wrap`
 //! breaks each line at spaces, so that each line fits in the window. There is no
 //! scrolling, so the lines below the bottom edge are not visible.
+//!
+//! Screenshots. `render` draws one frame into a canvas and does not use the window. So the
+//! `--screenshot` option can draw a frame on a machine with no display.
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -49,6 +52,12 @@ use winit::window::{Window, WindowId};
 
 use crate::canvas::{BLACK, Canvas, Font, WHITE};
 
+/// Window size in logical pixels.
+/// A logical pixel is a CSS pixel. On a Retina display the window is 2048 by 1536
+/// physical pixels.
+pub const WINDOW_WIDTH: f64 = 1024.0;
+/// Window height in logical pixels. See `WINDOW_WIDTH`.
+pub const WINDOW_HEIGHT: f64 = 768.0;
 /// The font size of the text, in logical pixels.
 const FONT_SIZE: f32 = 14.0;
 /// Space between the window edge and the text, in logical pixels.
@@ -103,33 +112,14 @@ impl App {
         // The scale factor is physical pixels per CSS pixel: 2.0 on a Retina display.
         // It can change when the window moves to another display.
         let scale = state.window.scale_factor() as f32;
-
-        // Draw the frame into a new canvas with the size of the window, in physical pixels.
-        let mut canvas = Canvas::new(size.width as usize, size.height as usize);
-        // Start the frame with a white background.
-        canvas.clear(WHITE);
-
-        // The font size and the margin are in logical pixels. Multiply them by the scale
-        // factor to get physical pixels, so the text has the same visible size on each display.
-        let font_size = FONT_SIZE * scale;
-        let margin = MARGIN * scale;
-        // A line can use the width of the canvas minus a margin on each side.
-        let max_width = canvas.width as f32 - 2.0 * margin;
-        // The distance from the top of one line to the top of the next line.
-        let line_height = self.font.line_height(font_size);
-
-        // `y` is the top of the next line, in physical pixels. The first line starts below
-        // the top margin.
-        let mut y = margin;
-        // Break the text into lines that fit, and draw them from top to bottom.
-        for line in wrap(&mut self.font, &self.text, font_size, max_width) {
-            if y > canvas.height as f32 {
-                break; // No scrolling yet, so lines below the window are not drawn.
-            }
-            // `(margin, y)` is the top-left corner of the line. Then move `y` down by one line.
-            canvas.draw_text(&mut self.font, margin, y, &line, font_size, BLACK);
-            y += line_height;
-        }
+        // Draw the frame into a canvas with the size of the window.
+        let canvas = render(
+            &mut self.font,
+            &self.text,
+            size.width as usize,
+            size.height as usize,
+            scale,
+        );
 
         // Make the frame buffer the same size as the window, and so the same size as
         // the canvas. `copy_from_slice` below panics if the two sizes differ.
@@ -165,7 +155,7 @@ impl ApplicationHandler for App {
         // `LogicalSize` is in CSS pixels. winit multiplies it by the scale factor.
         let attributes = Window::default_attributes()
             .with_title(format!("Toy Browser — {}", self.title))
-            .with_inner_size(LogicalSize::new(1024.0, 768.0));
+            .with_inner_size(LogicalSize::new(WINDOW_WIDTH, WINDOW_HEIGHT));
         let window = Rc::new(
             event_loop
                 .create_window(attributes)
@@ -202,6 +192,41 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
+}
+
+/// Draws one frame of the page into a new canvas.
+///
+/// `width` and `height` are in physical pixels. `scale` is the number of physical pixels in one
+/// logical pixel (2 on a Retina display). This function does not use a window, so the
+/// `--screenshot` option can use it too.
+pub fn render(font: &mut Font, text: &str, width: usize, height: usize, scale: f32) -> Canvas {
+    // A new canvas with the size of the frame, in physical pixels.
+    let mut canvas = Canvas::new(width, height);
+    // Start the frame with a white background.
+    canvas.clear(WHITE);
+
+    // The font size and the margin are in logical pixels. Multiply them by the scale
+    // factor to get physical pixels, so the text has the same visible size on each display.
+    let font_size = FONT_SIZE * scale;
+    let margin = MARGIN * scale;
+    // A line can use the width of the canvas minus a margin on each side.
+    let max_width = canvas.width as f32 - 2.0 * margin;
+    // The distance from the top of one line to the top of the next line.
+    let line_height = font.line_height(font_size);
+
+    // `y` is the top of the next line, in physical pixels. The first line starts below
+    // the top margin.
+    let mut y = margin;
+    // Break the text into lines that fit, and draw them from top to bottom.
+    for line in wrap(font, text, font_size, max_width) {
+        if y > canvas.height as f32 {
+            break; // No scrolling yet, so lines below the window are not drawn.
+        }
+        // `(margin, y)` is the top-left corner of the line. Then move `y` down by one line.
+        canvas.draw_text(font, margin, y, &line, font_size, BLACK);
+        y += line_height;
+    }
+    canvas
 }
 
 /// Splits `text` into lines that fit in `max_width` pixels at font size `size`.

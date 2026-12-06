@@ -52,11 +52,14 @@ The terms that the code comments and the chapters use.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
 - **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
+- **Lossless compression**: compression that keeps all the data, so the decoded data is the same as the input.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
 - **Percent-encoding**: writing a byte as '%' and two hex digits, for example `%20` for a space.
 - **Physical pixel**: one dot of the display.
 - **Pixel format**: the layout of one pixel in memory. This browser uses `0x00RRGGBB` in one `u32`.
+- **PNG chunk**: one part of a PNG file: a length, a 4-letter type such as `IHDR` or `IDAT`, the data, and a checksum.
+- **PNG**: Portable Network Graphics. A lossless image format for pixel images.
 - **Port**: a number from 0 to 65535 that selects one program on the server. The default port of `http` is 80.
 - **Property**: the name of one style feature, for example `color`, `margin`, or `display`.
 - **Query**: the part of a URL after '?' that gives parameters, for example `?q=rust`.
@@ -69,6 +72,7 @@ The terms that the code comments and the chapters use.
 - **Rule**: selectors and a block of declarations, for example `h1 { color: red }`.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
 - **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
+- **Screenshot**: an image file of one frame. This browser draws it without a window.
 - **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
 - **Specificity**: three numbers (ids, classes, tags) that measure how exact a selector is. `#main` is (1,0,0).
 - **Stack of open elements**: the elements that the tree builder opened and did not close.
