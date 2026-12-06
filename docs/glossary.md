@@ -103,6 +103,10 @@ The terms that the code comments and the chapters use.
 - **Margin collapsing**: two adjacent vertical margins overlap. The gap is the larger margin, not the sum of both.
 - **Margin**: the clear space outside the border, between a box and its neighbors.
 - **media attribute**: the attribute of `<link>` and `<style>` that names the devices for a stylesheet, for example `screen` or `print`.
+- **Media feature**: a test of one property of the device in a media query, for example `(min-width: 48em)` or `(orientation: landscape)`.
+- **Media query**: a condition on the device, for example `screen and (max-width: 600px)`. A stylesheet applies only when its query matches.
+- **Media query list**: media queries separated by commas. The list matches if one query matches.
+- **Media type**: the kind of device in a media query: `screen`, `print`, or `all`.
 - **Modifier key**: a key that changes the meaning of other keys: Cmd, Shift, Option, or Control.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Opacity**: how much a color covers the pixels below it, from 0 (invisible) to 255 (full cover).

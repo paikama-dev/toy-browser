@@ -16,10 +16,10 @@
 //! ```
 //!
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks and
-//! linked stylesheets, screenshots to PNG files, style (matching, cascade, inheritance,
-//! computed values), layout (block and inline), paint (display list: backgrounds, borders,
-//! colored text, underlines), interaction (scrolling, address bar, links, back and forward,
-//! scroll to a `#fragment`).
+//! linked stylesheets, screenshots to PNG files, style (media queries, matching, cascade,
+//! inheritance, computed values), layout (block and inline), paint (display list: backgrounds,
+//! borders, colored text, underlines), interaction (scrolling, address bar, links, back and
+//! forward, scroll to a `#fragment`).
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses

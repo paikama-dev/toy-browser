@@ -470,3 +470,22 @@ An error page does not fetch linked files.
 a list of tags), in this order.
 
 **Try:** `cargo run -- --dump-css https://news.ycombinator.com`
+
+### 23. Apply media queries to style and link elements
+
+One page can have different styles for different devices. A media query in the `media` attribute selects the device.
+An example is `<link rel="stylesheet" href="phone.css" media="screen and (max-width: 600px)">`.
+A media type names a kind of device: `screen` for a display, `print` for paper. `all` names all devices.
+A media feature tests one property of the device in parentheses, for example `(min-width: 48em)`.
+A comma means "or": the list matches if one query matches. "and" joins parts: all parts must match.
+`not` inverts the full query. `only` has no effect, because it only hid the query from old browsers.
+The new module `style/media.rs` reads the list and returns true or false for a window width.
+A length in a query uses the initial font size for `em`, because a query has no element. `media_px` in `computed.rs` does this conversion.
+The page gets its style one time, when it loads. So the query uses the start width of the window, and a resize does not change it.
+The check now applies to `<style>` elements too, and it replaces the simple word check of the step before.
+This toy reads only the `media` attribute. Real browsers also read `@media` blocks inside a stylesheet.
+
+**Read:** `src/style/media.rs` (`media_matches` and `part_matches`), `src/style/computed.rs` (`media_px`),
+`src/page.rs` (the media check in `author_css`), in this order.
+
+**Try:** `cargo test media_queries`

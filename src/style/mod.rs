@@ -39,6 +39,7 @@
 //! the full page one time, when it loads.
 
 mod computed;
+mod media;
 mod selector;
 
 use std::sync::LazyLock;
@@ -47,6 +48,7 @@ use crate::css::{self, Declaration, Selector, Specificity, Stylesheet, Value};
 use crate::html::{Element, Node, NodeKind, collapse_whitespace};
 pub use computed::{ComputedStyle, Display, Length, TextAlign};
 use computed::{SIDES, Specified, compute, expand};
+pub use media::media_matches;
 
 /// Where a stylesheet comes from. A later origin wins.
 ///

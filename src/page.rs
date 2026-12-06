@@ -132,7 +132,8 @@ impl Page {
 /// the later rule wins.
 ///
 /// `<link rel="stylesheet" href="site.css">` asks for a separate file. `href` is relative to
-/// the page URL. A stylesheet for another medium (`media="print"`) is not used on a screen.
+/// the page URL. A stylesheet whose `media` does not match the window (`media="print"`) is not
+/// used.
 ///
 /// With `fetch` false, linked stylesheets are skipped. A stylesheet that does not load
 /// (an error or a status other than 200) is skipped, and the page uses the other CSS.
@@ -154,6 +155,14 @@ fn author_css(document: &Node, base: &Url, fetch: bool) -> String {
         let NodeKind::Element(e) = &node.kind else {
             continue;
         };
+        // A missing `media` attribute means "all". The query uses the start width of the
+        // window, because the page styles itself one time.
+        if !e
+            .attr("media")
+            .is_none_or(|m| style::media_matches(m, crate::app::WINDOW_WIDTH as f32))
+        {
+            continue;
+        }
         if e.tag == "style" {
             sources.push(Source::Inline(node.text_content()));
             continue;
@@ -166,15 +175,7 @@ fn author_css(document: &Node, base: &Url, fetch: bool) -> String {
                 .any(|r| r.eq_ignore_ascii_case("stylesheet"))
                 && !rel.to_ascii_lowercase().contains("alternate")
         });
-        // `media` names the output devices for the stylesheet, for example "screen" or "print".
-        // No `media` attribute means all devices. This check only looks for the words "all" and
-        // "screen". It does not read media features, for example `(min-width: 600px)`.
-        let for_screen = e.attr("media").is_none_or(|m| {
-            let m = m.to_ascii_lowercase();
-            m.contains("all") || m.contains("screen") || m.trim().is_empty()
-        });
         if is_stylesheet
-            && for_screen
             && fetch
             && let Some(href) = e.attr("href")
         {

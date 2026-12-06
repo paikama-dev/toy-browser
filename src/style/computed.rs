@@ -538,6 +538,17 @@ fn split_side(name: &str) -> Option<(&'static str, usize)> {
     Some((prop, side_index(side)?))
 }
 
+/// Converts a length value in a media query to pixels. There, `em` is the initial font size.
+///
+/// A media query has no element, so it has no element font size. Returns `None` for a
+/// percentage, `auto`, or a value that is not a length.
+pub(super) fn media_px(value: &Value) -> Option<f32> {
+    match length(value, ROOT_FONT_SIZE)? {
+        Length::Px(px) => Some(px),
+        _ => None,
+    }
+}
+
 /// Converts a length value to a `Length`. `em` is the font size of the element.
 ///
 /// Returns `None` for a value that is not a length, for example a color.
