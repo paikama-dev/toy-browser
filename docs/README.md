@@ -124,3 +124,24 @@ Real browsers also change a POST to a GET for some redirects. This browser sends
 `remove_dot_segments`), in this order.
 
 **Try:** `cargo run -- http://github.com`
+
+### 06. Parse the full URL authority and encode paths
+
+The authority of a URL can hold more than a host and a port.
+It can start with user info, for example `user:pw@`. The browser removes it and does not send it.
+An IPv6 address contains ':' characters, so a URL puts it in square brackets: `http://[::1]:8000/`.
+An empty port, as in `http://host:/`, means the default port.
+Some bytes cannot be in an HTTP request line, for example a space or a byte that is not ASCII.
+Percent-encoding writes each such byte as '%' and two hex digits: a space becomes `%20`.
+The browser encodes each path, and removes its dot segments, so two forms of one path give one `Url`.
+A file path on the disk is not encoded, so the file loader decodes the path first.
+A file URL can also name the host `localhost`, and has no query.
+`Url::authority` gives the host, and the port if it is not the default port.
+The `Host` header and the text form of a URL use it.
+A host that does not answer can block the browser for a long time.
+So the connect step and each write now also have a timeout of 10 seconds.
+
+**Read:** `src/url.rs` (`parse`, `authority`, `normalize`, `encode`, and `decode`), `src/net.rs` (`connect`
+and `fetch_file`), in this order.
+
+**Try:** `printf '<p>Hello</p>' > "/tmp/my page.html"`, then `cargo run -- "file:///tmp/my page.html"`

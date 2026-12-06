@@ -55,7 +55,7 @@
 //! in the `Location` header. The browser follows a chain of redirects, up to a limit.
 //!
 //! Timeouts. A server can stop and send nothing. Without a limit, the browser waits for
-//! a very long time. So each read has a timeout.
+//! a very long time. So each connect, read, and write has a timeout.
 //!
 //! File URLs. A `file://` URL has no server. The browser reads the file from the local
 //! disk, and the result looks like an HTTP response with status 200.
@@ -63,7 +63,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -71,6 +71,9 @@ use crate::url::{Scheme, Url};
 
 /// The browser stops after this number of redirects, so a redirect loop cannot run forever.
 const MAX_REDIRECTS: usize = 10;
+
+/// How long to wait for a connection, and for each read and write.
+const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A loaded page.
 #[derive(Debug)]
@@ -136,7 +139,9 @@ fn fetch_once(url: &Url) -> Result<Response, String> {
 /// no headers, so the rest of the browser treats it like an HTTP page.
 /// Returns `Err` if the file does not exist or cannot be read.
 fn fetch_file(url: &Url) -> Result<Response, String> {
-    let bytes = std::fs::read(&url.path).map_err(|e| format!("cannot read {}: {e}", url.path))?;
+    // The URL path is percent-encoded. The path on disk is not: "%20" is a space.
+    let path = crate::url::decode(&url.path);
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {path}: {e}"))?;
     Ok(Response {
         url: url.clone(),
         status: 200,
@@ -150,14 +155,13 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
 /// request, and parses the response. Returns `Err` if a network step fails or the
 /// response is not valid HTTP.
 fn fetch_http(url: &Url) -> Result<Response, String> {
-    // TCP connects to "host:port". `TcpStream::connect` asks DNS for the IP addresses of
-    // the host first.
-    let address = format!("{}:{}", url.host, url.port);
-    let tcp =
-        TcpStream::connect(&address).map_err(|e| format!("cannot connect to {address}: {e}"))?;
-    // A read that waits longer than 10 seconds fails with an error. Then a server that
-    // stops in the middle of a response cannot block the browser.
-    tcp.set_read_timeout(Some(Duration::from_secs(10)))
+    let tcp = connect(&url.host, url.port)
+        .map_err(|e| format!("cannot connect to {}: {e}", url.authority()))?;
+    // A read or write that waits longer than `TIMEOUT` fails with an error. Then a
+    // server that stops in the middle of a response cannot block the browser.
+    tcp.set_read_timeout(Some(TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    tcp.set_write_timeout(Some(TIMEOUT))
         .map_err(|e| e.to_string())?;
 
     let raw = if url.scheme == Scheme::Https {
@@ -184,6 +188,26 @@ fn fetch_http(url: &Url) -> Result<Response, String> {
     parse_response(url, &raw)
 }
 
+/// Opens a TCP connection to the first address of `host` that answers in `TIMEOUT`.
+/// Without a timeout, a host that does not answer blocks the window for more than a minute.
+///
+/// One host name can have many addresses, for example an IPv6 and an IPv4 address.
+/// Returns the error of the last address if no address answers.
+fn connect(host: &str, port: u16) -> std::io::Result<TcpStream> {
+    // An IPv6 host is in brackets in the URL, for example "[::1]".
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let mut last_error = None;
+    // `to_socket_addrs` asks DNS for the addresses of the host name. An IP address
+    // gives itself, with no DNS lookup.
+    for address in (host, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, TIMEOUT) {
+            Ok(tcp) => return Ok(tcp),
+            Err(e) => last_error = Some(e),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| std::io::Error::other("host has no address")))
+}
+
 /// Sends the request on `stream` and reads the full response.
 /// `stream` is a plain TCP stream or a TLS stream: the HTTP text is the same for both.
 fn exchange<S: Read + Write>(mut stream: S, url: &Url) -> Result<Vec<u8>, String> {
@@ -198,7 +222,7 @@ fn exchange<S: Read + Write>(mut stream: S, url: &Url) -> Result<Vec<u8>, String
          User-Agent: toy-browser/0.1\r\n\
          \r\n",
         path = url.path,
-        host = url.host,
+        host = url.authority(),
     );
     // `write_all` repeats the write until TCP accepts all bytes.
     stream

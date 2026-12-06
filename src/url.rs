@@ -25,8 +25,15 @@
 //! Scheme names are not case-sensitive, so "HTTP" and "http" are the same.
 //!
 //! Authority. The authority is the part between "//" and the next '/', '?', or '#'.
-//! It holds the host and an optional port. The host is a domain
+//! It holds the host, an optional port, and optional user info. The host is a domain
 //! name, for example `example.com`, or an IP address. Host names are not case-sensitive.
+//!
+//! User info. A URL can hold a user name and a password before an '@' sign:
+//! `http://user:pw@host/`. Browsers do not show this part, because it can trick a user.
+//! This toy removes the user info and does not send it.
+//!
+//! IPv6 hosts. An IPv6 address contains ':' characters, for example `::1`. The ':' also
+//! starts the port. So a URL puts an IPv6 address in square brackets: `http://[::1]:8000/`.
 //!
 //! Ports. A port is a number from 0 to 65535 that selects one program on the server.
 //! Each scheme has a default port: 80 for `http` and 443 for `https`. A URL without a
@@ -39,9 +46,13 @@
 //! Fragment. The fragment starts with '#'. It names a part of the page, for example a
 //! heading. The browser does not send it to the server. This toy removes it from the URL.
 //!
+//! Percent-encoding. Some bytes cannot be in a URL, for example a space or a byte that
+//! is not ASCII. Percent-encoding writes such a byte as '%' and two hex digits: a space
+//! becomes `%20`. A character that is not ASCII becomes its UTF-8 bytes, each encoded.
+//!
 //! Dot segments. A path segment "." means "this directory", and ".." means "the parent
-//! directory". The URL spec removes them, so `/a/b/../c` becomes `/a/c`. This toy removes
-//! them in the result of `Url::join`.
+//! directory". The URL spec removes them, so `/a/b/../c` becomes `/a/c`. Then two forms
+//! of the same path give the same `Url`.
 //!
 //! Relative references. A page can also refer to other URLs with a relative form, for
 //! example `/about` or `img/logo.png`. `Url::join` makes a full URL from such a
@@ -50,7 +61,7 @@
 //! more schemes, internationalized domain names (punycode), and many error cases.
 //!
 //! File URLs. A `file://` URL names a file on the local disk: `file:///tmp/a.html`.
-//! The host is empty, so the path starts after the third '/'.
+//! The host is empty (or `localhost`), so the path starts after the third '/'.
 
 /// The protocols that the browser can load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,12 +101,13 @@ impl Scheme {
 pub struct Url {
     /// The protocol, from the text before "://".
     pub scheme: Scheme,
-    /// Host name. Empty for `file://` URLs.
+    /// Host name. Empty for `file://` URLs. An IPv6 address keeps its brackets: `[::1]`.
     pub host: String,
     /// TCP port. Zero for `file://` URLs.
     pub port: u16,
     /// Path on the server, or the file path on disk. Always starts with `/`.
     /// For HTTP URLs it also holds the query, for example `/search?q=rust`.
+    /// It is percent-encoded (a space is `%20`) and has no "." or ".." segments.
     pub path: String,
 }
 
@@ -105,11 +117,12 @@ impl Url {
     /// ```text
     /// "http://Example.com"            -> http, host "example.com", port 80, path "/"
     /// "http://localhost:8000/a?q=1"   -> http, host "localhost", port 8000, path "/a?q=1"
+    /// "http://[::1]:8000/"            -> http, host "[::1]", port 8000, path "/"
     /// "file:///tmp/a.html"            -> file, host "", port 0, path "/tmp/a.html"
     /// ```
     ///
     /// Errors: no "://", a scheme other than http, https, or file, a port that is not a
-    /// number from 0 to 65535, or an empty host.
+    /// number from 0 to 65535, an IPv6 host without ']', or an empty host.
     pub fn parse(input: &str) -> Result<Url, String> {
         // Spaces around the URL are not part of it.
         let input = input.trim();
@@ -131,12 +144,14 @@ impl Url {
         let rest = rest.split('#').next().unwrap_or("");
 
         if scheme == Scheme::File {
-            // The path is all the text after "file://": "file:///tmp/a.html" gives "/tmp/a.html".
+            // "file:///tmp/a.html" or "file://localhost/tmp/a.html". A file has no query.
+            let rest = rest.split_once('?').map_or(rest, |(path, _)| path);
+            // The path starts at the first '/'. A host before it ("localhost") is ignored.
             return Ok(Url {
                 scheme,
                 host: String::new(),
                 port: 0,
-                path: rest.to_string(),
+                path: normalize(rest.find('/').map_or("/", |i| &rest[i..])),
             });
         }
 
@@ -148,17 +163,25 @@ impl Url {
             None => (rest, "/".to_string()),
         };
 
-        // The authority can contain a port after ':'. `u16` holds 0 to 65535, the range of
-        // TCP port numbers, so `parse` rejects a larger number.
-        let (host, port) = match authority.split_once(':') {
-            Some((host, port)) => {
-                let port = port
-                    .parse::<u16>()
-                    .map_err(|_| format!("port is not valid: {port}"))?;
-                (host, port)
-            }
-            // No port: use the default port of the scheme.
-            None => (authority, scheme.default_port()),
+        // The authority is "user:password@host:port". We do not use the user part.
+        // Use the last '@', because a password can contain an '@'.
+        let authority = authority.rsplit_once('@').map_or(authority, |(_, a)| a);
+        // An IPv6 host is in brackets, because it contains ':': "[::1]:8000".
+        // For "[::1]:8000", `inner` is "::1]:8000". The ']' is at index 3 of `inner`, so
+        // index 4 of `authority`. Plus 1 keeps the ']' in the host: "[::1]" and ":8000".
+        // For other hosts, the first ':' starts the port.
+        let (host, port) = match authority.strip_prefix('[') {
+            Some(inner) => authority.split_at(inner.find(']').ok_or("IPv6 host has no ']'")? + 2),
+            None => authority.split_at(authority.find(':').unwrap_or(authority.len())),
+        };
+        // The port is after ':'. No port, or an empty port, means the default port.
+        // `u16` holds 0 to 65535, the range of TCP port numbers, so `parse` rejects
+        // a larger number.
+        let port = match port.strip_prefix(':').unwrap_or(port) {
+            "" => scheme.default_port(),
+            p => p
+                .parse::<u16>()
+                .map_err(|_| format!("port is not valid: {p}"))?,
         };
 
         // "http:///path" has no host. HTTP cannot connect without a host.
@@ -172,7 +195,7 @@ impl Url {
             scheme,
             host: host.to_ascii_lowercase(),
             port,
-            path,
+            path: normalize(&path),
         })
     }
 
@@ -233,18 +256,90 @@ impl Url {
         };
 
         // The scheme, host, and port stay the same as in the base URL.
-        // `remove_dot_segments` removes the ".." segments that the step above can add.
+        // `normalize` removes the ".." segments that the step above can add.
         Ok(Url {
-            path: remove_dot_segments(&path),
+            path: normalize(&path),
             ..self.clone()
         })
     }
+
+    /// The host, and the port if it is not the default port of the scheme:
+    /// `example.com` or `localhost:8000`. HTTP sends this in the `Host` header.
+    pub fn authority(&self) -> String {
+        // The URL spec omits a default port when it writes a URL, so "http://a.com:80/"
+        // becomes "http://a.com/".
+        if self.port == self.scheme.default_port() {
+            self.host.clone()
+        } else {
+            format!("{}:{}", self.host, self.port)
+        }
+    }
+}
+
+/// Makes the form of a path that `Url` keeps: percent-encoded, with no "." or ".." segments.
+///
+/// Encoding comes first. Then a path segment that is "%2E" is not a dot segment here.
+/// (The URL spec treats "%2E" as "." too. This toy does not.)
+fn normalize(path: &str) -> String {
+    remove_dot_segments(&encode(path))
+}
+
+/// Percent-encodes the characters that cannot be in an HTTP request line: spaces, control
+/// characters, `"`, `<`, `>`, `` ` ``, and all characters that are not ASCII.
+/// Each byte becomes `%` and two hex digits, so "a b" gives "a%20b". A `%` stays, because the
+/// text can already be encoded.
+///
+/// A character that is not ASCII has more than one byte in UTF-8, so it gives more than one
+/// `%XX` group: "é" (bytes C3 A9) gives "%C3%A9".
+fn encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    // Work on bytes, not characters. Percent-encoding encodes each UTF-8 byte.
+    for byte in s.bytes() {
+        // `<= b' '` is the space and the control characters 0x00 to 0x1F.
+        // `>= 0x7F` is DEL and all bytes of multi-byte UTF-8 characters.
+        if byte <= b' ' || byte >= 0x7F || matches!(byte, b'"' | b'<' | b'>' | b'`') {
+            // `{byte:02X}` writes two uppercase hex digits, with a leading zero if necessary.
+            out.push_str(&format!("%{byte:02X}"));
+        } else {
+            out.push(byte as char);
+        }
+    }
+    out
+}
+
+/// Replaces each `%` and two hex digits with that byte: "a%20b" gives "a b".
+/// The file loader uses this to get the path on disk.
+///
+/// A `%` without two hex digits after it stays as it is: "100%" gives "100%".
+/// Bytes that do not make valid UTF-8 become U+FFFD.
+pub fn decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        // A '%' followed by two hex digits is one encoded byte. `get` returns `None`
+        // when fewer than two bytes are left, so a '%' at the end does not panic.
+        if bytes[i] == b'%'
+            && let Some(byte) = bytes
+                .get(i + 1..i + 3)
+                .and_then(|h| std::str::from_utf8(h).ok())
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(byte);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    // The decoded bytes are UTF-8 text, for example "%C3%A9" gives the two bytes of "é".
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Returns true if `s` has the form of a URL scheme: a letter, then letters, digits, '+', '-', or '.'.
 ///
 /// `join` uses this to tell "mailto:a@b.c" (a scheme) from "./a:b" (a relative path).
-fn is_scheme(s: &str) -> bool {
+pub fn is_scheme(s: &str) -> bool {
     let mut chars = s.chars();
     // The first character must be a letter. An empty string is not a scheme.
     chars.next().is_some_and(|c| c.is_ascii_alphabetic())
@@ -290,20 +385,15 @@ fn remove_dot_segments(path: &str) -> String {
 /// Writes the URL in its text form, for example `http://localhost:8000/a?q=1`.
 /// The log lines and the window title show this form.
 impl std::fmt::Display for Url {
-    /// Writes scheme, "://", host, the port if it is not the default port, and path (with
-    /// query).
+    /// Writes scheme, "://", authority, and path (with query).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let scheme = self.scheme.name();
-        match self.scheme {
-            // A file URL has no host and no port.
-            Scheme::File => write!(f, "file://{}", self.path),
-            // The URL spec omits a default port when it writes a URL, so "http://a.com:80/"
-            // becomes "http://a.com/".
-            _ if self.port == self.scheme.default_port() => {
-                write!(f, "{scheme}://{}{}", self.host, self.path)
-            }
-            _ => write!(f, "{scheme}://{}:{}{}", self.host, self.port, self.path),
-        }
+        write!(
+            f,
+            "{}://{}{}",
+            self.scheme.name(),
+            self.authority(),
+            self.path
+        )
     }
 }
 
@@ -354,6 +444,44 @@ mod tests {
         let url = Url::parse("file:///tmp/test.html").unwrap();
         assert_eq!(url.scheme, Scheme::File);
         assert_eq!(url.path, "/tmp/test.html");
+    }
+
+    // A file path drops the fragment, the query, and a "localhost" host. Dot segments go too.
+    #[test]
+    fn file_url_without_fragment_query_or_host() {
+        assert_eq!(
+            Url::parse("file:///tmp/a.html#sec").unwrap().path,
+            "/tmp/a.html"
+        );
+        assert_eq!(Url::parse("http://a.com/x/../y").unwrap().path, "/y");
+        assert_eq!(
+            Url::parse("file:///tmp/a.html?x=1").unwrap().path,
+            "/tmp/a.html"
+        );
+        assert_eq!(Url::parse("file://localhost/tmp/a").unwrap().path, "/tmp/a");
+    }
+
+    // An empty port, an IPv6 host in brackets, and user info all parse correctly.
+    #[test]
+    fn authority_forms() {
+        let url = Url::parse("http://host:/x").unwrap();
+        assert_eq!((url.host.as_str(), url.port), ("host", 80));
+        let url = Url::parse("http://[::1]:8000/").unwrap();
+        assert_eq!((url.host.as_str(), url.port), ("[::1]", 8000));
+        assert_eq!(url.to_string(), "http://[::1]:8000/");
+        let url = Url::parse("http://user:pw@h.com/").unwrap();
+        assert_eq!(url.host, "h.com");
+    }
+
+    // Spaces and non-ASCII characters get percent-encoded. Text that is already encoded
+    // does not get encoded two times.
+    #[test]
+    fn paths_are_encoded() {
+        let base = Url::parse("https://a.com/x/").unwrap();
+        assert_eq!(base.join("my file.html").unwrap().path, "/x/my%20file.html");
+        assert_eq!(base.join("caf\u{e9}").unwrap().path, "/x/caf%C3%A9");
+        assert_eq!(base.join("a%20b").unwrap().path, "/x/a%20b");
+        assert_eq!(decode("/x/my%20file.html"), "/x/my file.html");
     }
 
     // A missing scheme, an unknown scheme, a bad port, and a missing host are errors.

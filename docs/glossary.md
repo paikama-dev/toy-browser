@@ -6,6 +6,7 @@ The terms that the code comments and the chapters use.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
 - **Ascent**: the distance from the top of a line to its baseline.
+- **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
@@ -25,14 +26,17 @@ The terms that the code comments and the chapters use.
 - **Frame**: one full picture of the window contents.
 - **Glyph**: the picture of one character in a font.
 - **Header**: one `Name: value` line in a request or a response. Header names are not case-sensitive.
+- **Host header**: the request header that names the host (and a port that is not the default). One server can serve many sites.
 - **Host**: the name or the IP address of the server, for example `example.com`.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
+- **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
 - **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
+- **Percent-encoding**: writing a byte as '%' and two hex digits, for example `%20` for a space.
 - **Physical pixel**: one dot of the display.
 - **Pixel format**: the layout of one pixel in memory. This browser uses `0x00RRGGBB` in one `u32`.
 - **Port**: a number from 0 to 65535 that selects one program on the server. The default port of `http` is 80.
@@ -52,5 +56,6 @@ The terms that the code comments and the chapters use.
 - **TLS**: Transport Layer Security. It encrypts the bytes of a connection and checks the identity of the server.
 - **U+FFFD**: the replacement character. It takes the place of bytes that are not valid UTF-8.
 - **URL**: the address of a resource, for example `http://example.com:8080/a.html?q=1`.
+- **User info**: a user name and a password before an '@' in the authority, for example `user:pw@`.
 - **UTF-8**: a text encoding that uses 1 to 4 bytes for each character.
 - **Window surface**: the rectangle of pixels that a window shows. The program writes the pixels and presents them.
