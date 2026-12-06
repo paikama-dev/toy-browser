@@ -64,7 +64,7 @@
 //! The host is empty (or `localhost`), so the path starts after the third '/'.
 
 /// The protocols that the browser can load.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Scheme {
     /// HTTP over a plain TCP connection. Anybody on the network can read the bytes.
     Http,
@@ -96,7 +96,7 @@ impl Scheme {
 }
 
 /// A parsed URL, for example `https://example.com:8443/index.html#intro`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Url {
     /// The protocol, from the text before "://".
     pub scheme: Scheme,
@@ -218,8 +218,8 @@ impl Url {
     /// A reference with a scheme that the browser cannot load, for example `mailto:a@b.c`
     /// or `javascript:void(0)`, is an error.
     ///
-    /// The links (`<a href>`), stylesheets (`<link href>`), and redirects (`Location`)
-    /// of a page all use this function.
+    /// The links (`<a href>`), stylesheets (`<link href>`), images (`<img src>`), and
+    /// redirects (`Location`) of a page all use this function.
     pub fn join(&self, reference: &str) -> Result<Url, String> {
         // HTML attribute values can have spaces around the URL. The URL spec removes them.
         let reference = reference.trim();

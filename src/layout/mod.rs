@@ -73,8 +73,10 @@ mod block;
 mod inline;
 
 use std::fmt::Write;
+use std::rc::Rc;
 
 use crate::css::Color;
+use crate::images::Image;
 
 pub use block::layout_document;
 
@@ -164,6 +166,19 @@ pub struct Line {
     pub rect: Rect,
     /// The runs of text in the line, from left to right.
     pub fragments: Vec<Fragment>,
+    /// The images in the line, from left to right.
+    pub images: Vec<ImageFragment>,
+}
+
+/// An image in a line. Its bottom sits on the baseline, like the bottom of a letter.
+#[derive(Debug, Clone)]
+pub struct ImageFragment {
+    /// The area that the image fills, in CSS pixels. Paint scales the image to this size.
+    pub rect: Rect,
+    /// The decoded pixels. `Rc` shares one copy between the style tree and the layout tree.
+    pub image: Rc<Image>,
+    /// The `href` of the link that contains the image, if any. A click on the image follows it.
+    pub link: Option<String>,
 }
 
 /// A run of text with one font, at one position in a line.
@@ -258,6 +273,11 @@ impl LayoutBox {
                     return f.link.as_deref();
                 }
             }
+            for i in &line.images {
+                if i.rect.contains(x, y) {
+                    return i.link.as_deref();
+                }
+            }
         }
         self.children.iter().find_map(|c| c.link_at(x, y))
     }
@@ -319,6 +339,9 @@ impl LayoutBox {
                         .as_ref()
                         .map_or(String::new(), |l| format!("  -> {l}")),
                 );
+            }
+            for i in &line.images {
+                let _ = writeln!(out, "{indent}    image {:?}  {}", i.image, i.rect);
             }
         }
         for child in &self.children {

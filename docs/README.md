@@ -26,6 +26,7 @@ flowchart LR
     style["style: match, cascade, compute"]
     layout["layout: boxes"]
     paint["paint: display list"]
+    images["image decoder"]
     canvas["canvas: pixels"]
     window["window"]
     png["PNG file"]
@@ -38,6 +39,8 @@ flowchart LR
     tree -->|DOM| style
     css -->|rules| style
     style -->|style tree| layout
+    fetch -->|img elements| images
+    images -->|pixels and sizes| layout
     layout -->|layout tree| paint
     paint -->|commands| canvas
     canvas -->|frame| window
@@ -489,3 +492,22 @@ This toy reads only the `media` attribute. Real browsers also read `@media` bloc
 `src/page.rs` (the media check in `author_css`), in this order.
 
 **Try:** `cargo test media_queries`
+
+### 24. Load, lay out, and draw images
+
+An `<img src="logo.png">` element shows a picture from a separate file. Its content comes from outside the document, so HTML calls it a replaced element.
+An image file is compressed. The browser must decode it into a grid of pixels before it can draw it. The `image` crate decodes PNG, JPEG, GIF, and WebP.
+`Image` keeps each pixel as `0xAARRGGBB`. The alpha channel lets the page background show through transparent parts.
+After the style stage, `load_images` collects the `src` URLs of all shown images. It fetches and decodes them with `net::parallel_map`.
+Each image loads one time, also when the page shows it many times. The page puts the decoded image on the styled node.
+Layout must know the size of an image before it can place it. One image pixel is one CSS pixel. CSS `width`, `height`, and `max-width` change the size.
+The HTML `width` and `height` attributes apply when CSS gives no value.
+If only the width or only the height is given, the other side keeps the shape (aspect ratio) of the image.
+Inline layout places an image like one large word. Its bottom sits on the baseline, and a tall image makes the line taller.
+An image that does not load shows its `alt` text. An image inside `<a>` is a link too.
+Paint adds an `Image` display command. `Canvas::draw_image` scales the image to its rectangle and blends each pixel by its alpha.
+
+**Read:** `src/images.rs` (`Image::decode`), `src/page.rs` (`load_images`), `src/layout/inline.rs` (`add_image` and
+`image_size`), `src/paint.rs` (the `Image` command), `src/canvas.rs` (`draw_image`), in this order.
+
+**Try:** `cargo run -- --screenshot cat.png https://en.wikipedia.org/wiki/Cat`

@@ -1,7 +1,8 @@
 //! A loaded page: the full pipeline for one URL.
 //!
 //! ```text
-//! URL -> fetch -> HTML parse -> DOM -> fetch stylesheets -> CSS parse -> style -> layout (cached)
+//! URL -> fetch -> HTML parse -> DOM -> fetch stylesheets -> CSS parse -> style
+//!     -> fetch and decode images -> layout (cached)
 //! ```
 //!
 //! A page owns all its data, so the browser can keep it and replace it when the user
@@ -15,6 +16,9 @@
 //! Linked stylesheets: a `<link rel=stylesheet>` asks for a CSS file. The page fetches all
 //! linked files, and joins them with the `<style>` elements in document order.
 //!
+//! Images: the page fetches and decodes the image of each shown `<img>` before layout, so
+//! layout knows the size of each image.
+//!
 //! Error pages: when a URL does not load, the browser still shows a page. The page is HTML
 //! that this module makes, and it goes through the same pipeline as a real page.
 //!
@@ -22,9 +26,13 @@
 //! before all files load, and it runs scripts that can change the DOM. This toy loads all
 //! files first, then runs each stage one time.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use crate::canvas::Fonts;
 use crate::css::{self, Stylesheet};
 use crate::html::{self, Node, NodeKind};
+use crate::images::Image;
 use crate::layout::{LayoutBox, layout_document};
 use crate::net;
 use crate::style::{self, Origin, StyledNode};
@@ -91,13 +99,17 @@ impl Page {
         eprintln!("CSS: {} rules", stylesheet.rules.len());
 
         // The user-agent stylesheet comes first, so the author stylesheet wins on a tie.
-        let styled = style::style_tree(
+        let mut styled = style::style_tree(
             &document,
             &[
                 (Origin::UserAgent, user_agent),
                 (Origin::Author, &stylesheet),
             ],
         );
+        // Images load after styling, because only the style tree knows which images show.
+        if fetch {
+            load_images(&mut styled, &url);
+        }
         // The window title is the text of `<title>`. A page without a title shows its URL.
         let title = document.title().unwrap_or_else(|| url.to_string());
         Page {
@@ -214,6 +226,73 @@ fn author_css(document: &Node, base: &Url, fetch: bool) -> String {
     parts.join("\n")
 }
 
+/// Fetches and decodes the image of each `<img>` element in the style tree, and puts it on the node.
+///
+/// Only shown images are loaded: an `<img>` with `display: none` is not in the style tree.
+/// The fetches and the decoding run on a few threads at the same time.
+///
+/// An image that does not load stays `None` on its node. Layout then shows the `alt` text.
+fn load_images(styled: &mut StyledNode, base: &Url) {
+    /// Returns the absolute URL of the image of `node`, or `None` if `node` is not an
+    /// `<img>` with a `src` that resolves.
+    fn image_url(node: &StyledNode, base: &Url) -> Option<Url> {
+        if node.node.tag() != Some("img") {
+            return None;
+        }
+        base.join(node.node.attr("src")?).ok()
+    }
+    /// Adds the image URLs of `node` and its subtree to `out`. Each URL is added one time,
+    /// so a page that shows one image ten times fetches it one time.
+    fn sources(node: &StyledNode, base: &Url, out: &mut Vec<Url>) {
+        if let Some(url) = image_url(node, base)
+            && !out.contains(&url)
+        {
+            out.push(url);
+        }
+        for child in &node.children {
+            sources(child, base, out);
+        }
+    }
+    /// Puts the decoded image from `images` on each `<img>` node of the subtree.
+    /// `Rc` lets nodes with the same URL share one decoded image.
+    fn attach(node: &mut StyledNode, base: &Url, images: &HashMap<Url, Rc<Image>>) {
+        if let Some(url) = image_url(node, base) {
+            node.image = images.get(&url).cloned();
+        }
+        for child in &mut node.children {
+            attach(child, base, images);
+        }
+    }
+
+    // First collect the URLs, then fetch them in parallel, then attach the results. The
+    // tree cannot be borrowed as mutable by several threads, so the steps are separate.
+    let mut urls = Vec::new();
+    sources(styled, base, &mut urls);
+    if urls.is_empty() {
+        return;
+    }
+    let decoded: Vec<Result<Image, String>> = net::parallel_map(&urls, |url| {
+        let response = net::fetch(url)?;
+        if response.status != 200 {
+            return Err(format!("status {}", response.status));
+        }
+        // Decoding turns the compressed file bytes (PNG, JPEG) into pixels.
+        Image::decode(&response.bytes)
+    });
+
+    let mut images = HashMap::new();
+    for (url, result) in urls.into_iter().zip(decoded) {
+        match result {
+            Ok(image) => {
+                images.insert(url, Rc::new(image));
+            }
+            Err(e) => eprintln!("image {url}: {e}"),
+        }
+    }
+    eprintln!("images: {} loaded", images.len());
+    attach(styled, base, &images);
+}
+
 /// Replaces the characters that have a meaning in HTML, so text shows as text.
 ///
 /// `&` must be first. Otherwise the `&` of "&lt;" would change again into "&amp;lt;".
@@ -256,5 +335,69 @@ mod tests {
             .collect();
         // The print stylesheet and the icon link are not used.
         assert_eq!(selectors, vec!["h1", "p", "em"]);
+    }
+
+    /// Loads `html` from a new folder that also holds `pic.png` (40x20 pixels).
+    /// Returns the image rectangles and the text of all lines, laid out 800px wide.
+    fn image_layout(name: &str, html: &str) -> (Vec<crate::layout::ImageFragment>, Vec<String>) {
+        let dir = std::env::temp_dir().join(format!("toy-browser-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("pic.png"), crate::images::tests::png_bytes(40, 20)).unwrap();
+        std::fs::write(dir.join("page.html"), html).unwrap();
+        let url = Url::parse(&format!("file://{}", dir.join("page.html").display())).unwrap();
+        let mut page = Page::load(&url, &style::user_agent_stylesheet()).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut fonts = Fonts::load().unwrap();
+        let layout = page.layout(&mut fonts, 800.0).clone();
+        /// Collects the images and the text fragments of `b` and its subtree.
+        fn walk(
+            b: &LayoutBox,
+            images: &mut Vec<crate::layout::ImageFragment>,
+            text: &mut Vec<String>,
+        ) {
+            for line in &b.lines {
+                images.extend(line.images.iter().cloned());
+                text.extend(line.fragments.iter().map(|f| f.text.clone()));
+            }
+            for child in &b.children {
+                walk(child, images, text);
+            }
+        }
+        let (mut images, mut text) = (Vec::new(), Vec::new());
+        walk(&layout, &mut images, &mut text);
+        (images, text)
+    }
+
+    // Images get their natural size, attribute sizes, CSS sizes, and `max-width`, and keep
+    // their shape when only one side is given.
+    #[test]
+    fn image_sizes() {
+        let html = "<body style='margin:0'><img src=pic.png> <img src=pic.png width=80> \
+                    <img src=pic.png style='height: 10px'> <div style='width: 100px'>\
+                    <img src=pic.png width=200 style='max-width: 50%'></div>";
+        let (images, _) = image_layout("sizes", html);
+        let sizes: Vec<(f32, f32)> = images
+            .iter()
+            .map(|i| (i.rect.width, i.rect.height))
+            .collect();
+        // Natural size; width attribute (height keeps the shape); CSS height; max-width 50% of 100px.
+        assert_eq!(
+            sizes,
+            vec![(40.0, 20.0), (80.0, 40.0), (20.0, 10.0), (50.0, 25.0)]
+        );
+        // Images in one line sit on one baseline: their bottoms line up.
+        let bottom = |i: &crate::layout::ImageFragment| i.rect.y + i.rect.height;
+        assert_eq!(bottom(&images[0]), bottom(&images[1]));
+    }
+
+    // A missing image shows its `alt` text, and an image inside `<a>` carries the link.
+    #[test]
+    fn missing_image_shows_alt_text_and_image_links_work() {
+        let html = "<img src=missing.png alt='No picture'><a href=next.html><img src=pic.png></a>";
+        let (images, text) = image_layout("alt", html);
+        assert_eq!(text, vec!["No picture"]);
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0].link.as_deref(), Some("next.html"));
     }
 }

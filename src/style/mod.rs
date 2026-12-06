@@ -42,10 +42,12 @@ mod computed;
 mod media;
 mod selector;
 
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use crate::css::{self, Declaration, Selector, Specificity, Stylesheet, Value};
 use crate::html::{Element, Node, NodeKind, collapse_whitespace};
+use crate::images::Image;
 pub use computed::{ComputedStyle, Display, Length, TextAlign};
 use computed::{SIDES, Specified, compute, expand};
 pub use media::media_matches;
@@ -84,6 +86,8 @@ pub struct StyledNode {
     /// The `href` of the nearest `<a>` element that contains this node (or is this node).
     /// A click on the text of this node follows the link.
     pub link: Option<String>,
+    /// For an `<img>` element: the decoded image. The page fills it in after it loads the images.
+    pub image: Option<Rc<Image>>,
 }
 
 /// Makes the style tree for `document`. `sheets` lists each stylesheet with its origin.
@@ -108,6 +112,7 @@ pub fn style_tree(document: &Node, sheets: &[(Origin, &Stylesheet)]) -> StyledNo
         style: root_style,
         children,
         link: None,
+        image: None,
     }
 }
 
@@ -139,6 +144,7 @@ fn build<'a>(
                 style: ComputedStyle::inherit(parent),
                 children: Vec::new(),
                 link: parent_link.map(str::to_string),
+                image: None,
             });
         }
         NodeKind::Element(e) => e,
@@ -174,6 +180,7 @@ fn build<'a>(
         style,
         children,
         link: link.map(str::to_string),
+        image: None,
     })
 }
 

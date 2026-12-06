@@ -16,9 +16,9 @@
 //!
 //! Paint order: the canvas has no layers. A pixel keeps the color of the last command that
 //! draws on it. So the order of the commands is the stacking order. For each box: the
-//! background, then the four borders, then the text with its underlines, then the child
-//! boxes. CSS 2.1 Appendix E gives the full order, with floats, positioned boxes, and
-//! `z-index`. This toy has none of these.
+//! background, then the four borders, then the text with its underlines, then the images,
+//! then the child boxes. CSS 2.1 Appendix E gives the full order, with floats, positioned
+//! boxes, and `z-index`. This toy has none of these.
 //!
 //! The canvas background: the area outside all boxes also needs a color. CSS takes it from
 //! the `<html>` element, or else from `<body>`. So `body { background: navy }` colors the
@@ -41,10 +41,11 @@ use std::fmt;
 
 use crate::canvas::{Canvas, Fonts, WHITE};
 use crate::css::Color;
+use crate::images::Image;
 use crate::layout::{BoxKind, FontStyle, LayoutBox, Rect};
 
-/// A drawing command. It borrows the text from the layout tree, so a new list for each
-/// frame copies no text.
+/// A drawing command. It borrows the text and images from the layout tree, so a new list
+/// for each frame copies no text.
 ///
 /// All positions and sizes are in CSS pixels, in page coordinates. `draw` converts them to
 /// device pixels.
@@ -52,6 +53,8 @@ use crate::layout::{BoxKind, FontStyle, LayoutBox, Rect};
 pub enum DisplayCommand<'a> {
     /// Fill a rectangle with one color: backgrounds, borders, and underlines.
     FillRect { rect: Rect, color: Color },
+    /// Draw an image, scaled to fill `rect`.
+    Image { rect: Rect, image: &'a Image },
     /// Draw one run of text. `(x, y)` is the top-left corner.
     Text {
         x: f32,
@@ -141,6 +144,14 @@ fn paint_box<'a>(b: &'a LayoutBox, list: &mut Vec<DisplayCommand<'a>>) {
         }
     }
 
+    // Images in lines.
+    for i in b.lines.iter().flat_map(|line| &line.images) {
+        list.push(DisplayCommand::Image {
+            rect: i.rect,
+            image: &i.image,
+        });
+    }
+
     // 4. Children, in tree order: a later sibling paints over an earlier one.
     for child in &b.children {
         paint_box(child, list);
@@ -215,6 +226,18 @@ pub fn draw(canvas: &mut Canvas, fonts: &mut Fonts, root: &LayoutBox, scale: f32
                     color.a,
                 );
             }
+            DisplayCommand::Image { rect, image } => {
+                if !visible(rect.y, rect.y + rect.height) {
+                    continue;
+                }
+                canvas.draw_image(
+                    rect.x * scale,
+                    (rect.y + offset_y) * scale,
+                    rect.width * scale,
+                    rect.height * scale,
+                    image,
+                );
+            }
             DisplayCommand::Text {
                 x,
                 y,
@@ -259,6 +282,7 @@ impl fmt::Display for DisplayCommand<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DisplayCommand::FillRect { rect, color } => write!(f, "rect  {rect}  {color}"),
+            DisplayCommand::Image { rect, image } => write!(f, "image  {rect}  {image:?}"),
             DisplayCommand::Text {
                 x,
                 y,

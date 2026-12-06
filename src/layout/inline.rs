@@ -39,15 +39,22 @@
 //! Line breaks: `<br>` ends the current line. Two `<br>` in a row make an empty line, as
 //! high as one line of the current font.
 //!
+//! Images: an `<img>` is a "replaced element". Its content comes from outside the document.
+//! Inline layout places it like one large word. Its bottom sits on the baseline. A missing
+//! image shows its `alt` text.
+//!
 //! A real browser also breaks lines inside long words, hyphenates, handles text from right
 //! to left, shapes complex scripts (ligatures, Arabic, Indic scripts), and supports
 //! `vertical-align`, `line-height`, and inline padding and borders. This toy does none of
 //! these.
 
-use super::{BoxKind, FontStyle, Fragment, LayoutBox, Line, Rect};
+use std::rc::Rc;
+
+use super::{BoxKind, FontStyle, Fragment, ImageFragment, LayoutBox, Line, Rect};
 use crate::canvas::Fonts;
-use crate::html::{NodeKind, is_html_whitespace};
-use crate::style::{ComputedStyle, StyledNode, TextAlign};
+use crate::html::{Element, NodeKind, is_html_whitespace};
+use crate::images::Image;
+use crate::style::{ComputedStyle, Length, StyledNode, TextAlign};
 
 /// Lays out a run of inline nodes in lines, inside an anonymous box at `(x, y)` that is `width` wide.
 /// Returns `None` if the run makes no lines (for example, it is only whitespace).
@@ -69,8 +76,10 @@ pub fn layout_inline(
         line_top: y,
         lines: Vec::new(),
         current: Vec::new(),
+        images: Vec::new(),
         cursor: 0.0,
         pending_space: false,
+        after_image: false,
     };
     for node in run {
         builder.add_node(node);
@@ -100,12 +109,15 @@ struct Word {
     fragment: Fragment,
     /// The word had a space before it. When fragments join, the space stays.
     space_before: bool,
+    /// The word can join the fragment before it. Not after an image: the joined text would
+    /// be drawn over the image.
+    joinable: bool,
 }
 
-/// The state of inline layout while it fills lines with words.
+/// The state of inline layout while it fills lines with words and images.
 ///
-/// Words go into `current`. When a line is full, `finish_line` moves them into a `Line` in
-/// `lines`.
+/// Words go into `current` and images into `images`. When a line is full, `finish_line`
+/// moves them into a `Line` in `lines`.
 struct LineBuilder<'f> {
     /// The font faces, to measure words and read ascent and descent.
     fonts: &'f mut Fonts,
@@ -121,10 +133,14 @@ struct LineBuilder<'f> {
     lines: Vec<Line>,
     /// The words in the current line.
     current: Vec<Word>,
+    /// The images in the current line.
+    images: Vec<ImageFragment>,
     /// The x position for the next word, relative to the line start.
     cursor: f32,
     /// Whitespace came after the last word. If another word follows on the same line, put a space.
     pending_space: bool,
+    /// The last item in the line is an image.
+    after_image: bool,
 }
 
 impl LineBuilder<'_> {
@@ -135,6 +151,7 @@ impl LineBuilder<'_> {
             NodeKind::Text(text) => self.add_text(text, node),
             // `<br>` ends the line. If the line is empty, it still has the height of the font.
             _ if node.node.tag() == Some("br") => self.finish_line(Some(font_style(&node.style))),
+            NodeKind::Element(e) if e.tag == "img" => self.add_image(node, e),
             // An inline element such as `<span>` makes no box. Its text children carry its
             // style, because each text node inherits the style of its parent element.
             _ => {
@@ -188,6 +205,55 @@ impl LineBuilder<'_> {
         }
     }
 
+    /// Returns true if the current line has no words and no images.
+    fn line_is_empty(&self) -> bool {
+        self.current.is_empty() && self.images.is_empty()
+    }
+
+    /// Places an image like a big word. Without a loaded image, shows the `alt` text.
+    ///
+    /// The image goes on the current line if it fits, else on a new line. Its y position is
+    /// set when the line is finished.
+    fn add_image(&mut self, node: &StyledNode, element: &Element) {
+        // The image did not load (or is still loading). The `alt` text takes its place.
+        let Some(image) = &node.image else {
+            if let Some(alt) = element.attr("alt").filter(|a| !a.trim().is_empty()) {
+                self.add_text(alt, node);
+            }
+            return;
+        };
+        let (width, height) = image_size(&node.style, element, image, self.width);
+        // The space before the image has the width of a space in the image's font.
+        let font = font_style(&node.style);
+        let mut space = if self.pending_space && !self.line_is_empty() {
+            self.fonts
+                .get(font.bold, font.italic)
+                .measure(" ", font.size)
+        } else {
+            0.0
+        };
+        // Wrap if the image does not fit. An image wider than the line, on an empty line,
+        // stays there and overflows: a new line would not make more space.
+        if !self.line_is_empty() && self.cursor + space + width > self.width {
+            self.finish_line(None);
+            space = 0.0;
+        }
+        self.cursor += space;
+        self.images.push(ImageFragment {
+            rect: Rect {
+                x: self.cursor,
+                y: 0.0, // Set when the line is finished.
+                width,
+                height,
+            },
+            image: Rc::clone(image),
+            link: node.link.clone(),
+        });
+        self.cursor += width;
+        self.pending_space = false;
+        self.after_image = true;
+    }
+
     /// Places one word. If `wrap` is true and the word does not fit, it goes to a new line.
     ///
     /// The word gets an x position relative to the line start. Its y position and baseline
@@ -195,11 +261,12 @@ impl LineBuilder<'_> {
     fn add_word(&mut self, word: &str, node: &StyledNode, wrap: bool) {
         let style = &node.style;
         let font = font_style(style);
+        let line_is_empty = self.line_is_empty();
         // Measure the word: the sum of the advance widths of its glyphs at this size.
         let face = self.fonts.get(font.bold, font.italic);
         let width = face.measure(word, font.size);
         // The space before the word uses the word's font. No space at the start of a line.
-        let mut space = if self.pending_space && !self.current.is_empty() {
+        let mut space = if self.pending_space && !line_is_empty {
             face.measure(" ", font.size)
         } else {
             0.0
@@ -207,7 +274,7 @@ impl LineBuilder<'_> {
 
         // Word wrapping. A word on an empty line stays, also if it is too wide: a new line
         // would not make more space.
-        if wrap && !self.current.is_empty() && self.cursor + space + width > self.width {
+        if wrap && !line_is_empty && self.cursor + space + width > self.width {
             self.finish_line(None);
             space = 0.0; // A space at the start of a line is not shown.
         }
@@ -226,9 +293,11 @@ impl LineBuilder<'_> {
                 link: node.link.clone(),
             },
             space_before: space > 0.0,
+            joinable: !self.after_image,
         });
         self.cursor += width;
         self.pending_space = false;
+        self.after_image = false;
     }
 
     /// Finishes the current line: computes its height, aligns it, and starts a new line.
@@ -240,11 +309,14 @@ impl LineBuilder<'_> {
     fn finish_line(&mut self, empty_font: Option<FontStyle>) {
         // Take the line content out of the builder, and reset the builder for the next line.
         let words = std::mem::take(&mut self.current);
+        let images = std::mem::take(&mut self.images);
+        let line_width = self.cursor;
         self.cursor = 0.0;
         self.pending_space = false;
+        self.after_image = false;
 
         // The highest ascent and the deepest descent of the fonts in the line.
-        let line_fonts: Vec<FontStyle> = if words.is_empty() {
+        let line_fonts: Vec<FontStyle> = if words.is_empty() && images.is_empty() {
             match empty_font {
                 Some(font) => vec![font],
                 None => return,
@@ -262,11 +334,10 @@ impl LineBuilder<'_> {
             // gap, so lines of one font are `line_height` apart.
             descent = descent.max(face.line_height(f.size) - a);
         }
-
-        // The width of the line content: the right edge of the last word.
-        let line_width = words
-            .last()
-            .map_or(0.0, |w| w.fragment.x + w.fragment.width);
+        // An image sits on the baseline, so all its height is above the baseline.
+        for image in &images {
+            ascent = ascent.max(image.rect.height);
+        }
         // `text-align`: move the full line right by part of the free space. Center uses half
         // of it, right uses all of it. A line wider than the box does not move left.
         let shift = match self.align {
@@ -290,7 +361,8 @@ impl LineBuilder<'_> {
             match fragments.last_mut() {
                 // Join words with the same font and color. Then there are fewer fragments to draw.
                 Some(last)
-                    if last.font == f.font
+                    if word.joinable
+                        && last.font == f.font
                         && last.color == f.color
                         && last.underline == f.underline
                         && last.link == f.link =>
@@ -306,6 +378,16 @@ impl LineBuilder<'_> {
             }
         }
 
+        // Images get the same shift. Their bottom edge goes on the baseline.
+        let images = images
+            .into_iter()
+            .map(|mut image| {
+                image.rect.x += self.x + shift;
+                image.rect.y = self.line_top + ascent - image.rect.height;
+                image
+            })
+            .collect();
+
         // Add the line, and move the top of the next line below it.
         let height = ascent + descent;
         self.lines.push(Line {
@@ -316,9 +398,65 @@ impl LineBuilder<'_> {
                 height,
             },
             fragments,
+            images,
         });
         self.line_top += height;
     }
+}
+
+/// The size of an image in CSS pixels.
+///
+/// Without other information, it is the size of the image file (one image pixel is one CSS pixel).
+/// CSS `width` and `height` win over the HTML `width` and `height` attributes. If only one is
+/// given, the other keeps the shape (aspect ratio) of the image. `max-width` can make it smaller.
+///
+/// Example: a 400x200 image with `width: 100px` is 100x50. With `max-width: 100%` in a
+/// container 300px wide, it is 300x150.
+///
+/// `e` is the `<img>` element, for its attributes. `container` is the line width, for
+/// percentages.
+fn image_size(style: &ComputedStyle, e: &Element, image: &Image, container: f32) -> (f32, f32) {
+    // Turns a CSS `width` or `max-width` into pixels. `None` means "no value".
+    let css_width = |l: Length| match l {
+        Length::Px(v) => Some(v),
+        Length::Percent(p) => Some(container * p / 100.0),
+        Length::Auto => None,
+    };
+    // Reads the HTML `width` or `height` attribute as pixels: "80" and "80px" give 80.
+    // A value that is not a number counts as no value.
+    let attr = |name: &str| {
+        e.attr(name)
+            .and_then(|v| v.trim().trim_end_matches("px").parse::<f32>().ok())
+    };
+    // The CSS width wins. Without it, the `width` attribute applies.
+    let width = css_width(style.width).or_else(|| attr("width"));
+    // A percentage height needs the container height, which is not known. It counts as auto,
+    // and then the `height` attribute applies.
+    let height = match style.height {
+        Length::Px(v) => Some(v),
+        _ => attr("height"),
+    };
+
+    // The aspect ratio is height / width. An image 0 pixels wide gets ratio 1, so that the
+    // division cannot give infinity.
+    let (iw, ih) = (image.width as f32, image.height as f32);
+    let ratio = if iw > 0.0 { ih / iw } else { 1.0 };
+    let (mut w, mut h) = match (width, height) {
+        (Some(w), Some(h)) => (w, h),
+        (Some(w), None) => (w, w * ratio),
+        (None, Some(h)) if ratio > 0.0 => (h / ratio, h),
+        // An image 0 pixels high has no ratio to keep.
+        (None, Some(h)) => (iw, h),
+        (None, None) => (iw, ih),
+    };
+    // `max-width` scales both sides by one factor, so the aspect ratio stays.
+    if let Some(max) = css_width(style.max_width)
+        && w > max
+    {
+        h *= max / w;
+        w = max;
+    }
+    (w, h)
 }
 
 /// Takes the font properties from a computed style.

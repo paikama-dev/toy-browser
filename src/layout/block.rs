@@ -200,6 +200,14 @@ fn layout_children(b: &mut LayoutBox, node: &StyledNode, fonts: &mut Fonts) {
     // The inline nodes that wait for the next anonymous box.
     let mut inline_run: Vec<&StyledNode> = Vec::new();
 
+    // An image with `display: block` has no children. Its content is the image itself.
+    if node.node.tag() == Some("img") {
+        inline_run.push(node);
+        stack.add_inline_run(b, &mut inline_run, &node.style, fonts);
+        b.content.height = stack.bottom;
+        return;
+    }
+
     for child in &node.children {
         if is_block(child) {
             // A block ends the inline run before it, so the text stays in document order.

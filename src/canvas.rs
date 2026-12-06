@@ -5,8 +5,8 @@
 //! All later stages (layout, paint) end here.
 //!
 //! ```text
-//! fill_rect / draw_text   (positions in device pixels, as f32)
-//!        -> Canvas.pixels   (width * height colors, row by row)
+//! fill_rect / draw_text / draw_image   (positions in device pixels, as f32)
+//!        -> Canvas.pixels               (width * height colors, row by row)
 //! ```
 //!
 //! Pixel grid. The pixels are in one `Vec`, row by row from the top-left corner. The
@@ -43,6 +43,9 @@
 //! opaque. To draw a color with alpha `a` over a pixel, mix the two colors for each
 //! channel: `new = (fg * a + bg * (255 - a)) / 255`.
 //!
+//! Images. An image has its own size. `draw_image` scales it to the rectangle that layout
+//! gives, with nearest-neighbor scaling, and blends each pixel with its alpha.
+//!
 //! Real browsers draw with the GPU, use subpixel positions for glyphs, and use font
 //! shaping (HarfBuzz) for ligatures, kerning, and scripts such as Arabic. This toy
 //! draws one character at a time on the CPU.
@@ -50,6 +53,8 @@
 use std::collections::HashMap;
 
 use fontdue::{Font as FontData, FontSettings, Metrics};
+
+use crate::images::Image;
 
 /// A color in the format `0x00RRGGBB`.
 /// For example `0x00FF_0000` is red and `0x0000_80FF` is a light blue.
@@ -217,6 +222,48 @@ impl Canvas {
         }
     }
 
+    /// Draws `image` scaled to the rectangle at `(x, y)`, `w` by `h` pixels.
+    ///
+    /// For each canvas pixel in the rectangle, we take the nearest image pixel ("nearest
+    /// neighbor" scaling). It is fast and simple; photos that are made much smaller can look rough.
+    ///
+    /// Real browsers use bilinear or better filters, which mix the nearby image pixels.
+    /// Image pixels with alpha 0 leave the canvas as it is.
+    pub fn draw_image(&mut self, x: f32, y: f32, w: f32, h: f32, image: &Image) {
+        // Nothing to draw. This check also prevents a division by zero below.
+        if w <= 0.0 || h <= 0.0 || image.width == 0 || image.height == 0 {
+            return;
+        }
+        // The rectangle in whole canvas pixels, clipped to the canvas. The left and top
+        // edges are not clamped to the width and height: then `x0..x1` is empty.
+        let x0 = x.round().max(0.0) as usize;
+        let y0 = y.round().max(0.0) as usize;
+        let x1 = ((x + w).round().max(0.0) as usize).min(self.width);
+        let y1 = ((y + h).round().max(0.0) as usize).min(self.height);
+        for py in y0..y1 {
+            // The image row for the center of this canvas row.
+            // `py + 0.5 - y` is the distance of the pixel center from the top edge.
+            // Divided by `h`, it is a fraction from 0 to 1. Times the image height, it is
+            // an image row. `min` keeps rounding errors inside the image.
+            let iy =
+                (((py as f32 + 0.5 - y) / h * image.height as f32) as u32).min(image.height - 1);
+            for px in x0..x1 {
+                // The same mapping for the column.
+                let ix =
+                    (((px as f32 + 0.5 - x) / w * image.width as f32) as u32).min(image.width - 1);
+                let p = image.pixels[(iy * image.width + ix) as usize];
+                // Image pixels are 0xAARRGGBB. The top byte is the alpha.
+                let alpha = (p >> 24) as u8;
+                if alpha == 0 {
+                    continue;
+                }
+                // Remove the alpha byte to get a canvas color, and blend with that alpha.
+                let i = py * self.width + px;
+                self.pixels[i] = blend(self.pixels[i], p & 0x00FF_FFFF, alpha);
+            }
+        }
+    }
+
     /// Draws one line of text. `(x, y)` is the top-left corner of the line box.
     ///
     /// `size` is the font size in device pixels. `opacity` multiplies the coverage of
@@ -341,6 +388,7 @@ mod tests {
         c.fill_rect(3.0, 0.0, 1.0, 1.0, BLACK, 128);
         assert_eq!(c.pixels[3], 0x007F_7F7F);
     }
+
     // A negative width or height draws nothing and does not panic.
     #[test]
     fn fill_rect_with_negative_size_draws_nothing() {
@@ -348,5 +396,21 @@ mod tests {
         c.fill_rect(3.0, 0.0, -2.0, 2.0, BLACK, 255);
         c.fill_rect(0.0, 3.0, 2.0, -2.0, BLACK, 255);
         assert!(c.pixels.iter().all(|&p| p == WHITE));
+    }
+
+    // Nearest-neighbor scaling repeats each image pixel, and alpha 0 leaves the canvas as it is.
+    #[test]
+    fn draw_image_scales_and_blends() {
+        // A 2x1 image: opaque red, then fully transparent.
+        let image = Image {
+            width: 2,
+            height: 1,
+            pixels: vec![0xFFFF_0000, 0x0000_FF00],
+        };
+        let mut c = Canvas::new(4, 2);
+        c.draw_image(0.0, 0.0, 4.0, 2.0, &image);
+        // Each image pixel covers 2x2 canvas pixels. The transparent half leaves white.
+        assert_eq!(&c.pixels[..4], &[0x00FF_0000, 0x00FF_0000, WHITE, WHITE]);
+        assert_eq!(&c.pixels[4..], &[0x00FF_0000, 0x00FF_0000, WHITE, WHITE]);
     }
 }

@@ -6,9 +6,11 @@ The terms that the code comments and the chapters use.
 - **Advance width**: the distance from the start of one glyph to the start of the next glyph.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
+- **alt text**: the text in the `alt` attribute of `<img>`. The browser shows it when the image does not load.
 - **Alternate stylesheet**: a linked stylesheet with `rel="alternate stylesheet"`. It is off until the user picks it.
 - **Anonymous box**: a block box that no element makes. Layout adds it around a run of text between blocks.
 - **Ascent**: the distance from the top of a line to its baseline.
+- **Aspect ratio**: the height of an image divided by its width. A scaled image keeps this value, so it does not look stretched.
 - **At-rule**: a CSS rule that starts with `@`, for example `@media` or `@import`.
 - **Attribute**: a `name=value` pair in a start tag, for example `href="/about"` in `<a href="/about">`.
 - **Author stylesheet**: the CSS of the page, for example the content of its `<style>` elements.
@@ -79,6 +81,7 @@ The terms that the code comments and the chapters use.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
 - **id attribute**: an attribute that gives an element a name in the page, for example `<h2 id="history">`. A fragment refers to this name.
+- **Image decoding**: the change from the compressed bytes of an image file into a grid of pixels.
 - **Implied end tag**: an end tag that the author can leave out, for example `</li>` before the next `<li>`.
 - **`!important`**: a mark at the end of a declaration. It makes the declaration win over normal declarations.
 - **Inheritance**: a child element gets the value of a property from its parent when no rule sets it.
@@ -100,6 +103,7 @@ The terms that the code comments and the chapters use.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
 - **Longhand property**: a property that sets one value, for example `margin-top`.
 - **Lossless compression**: compression that keeps all the data, so the decoded data is the same as the input.
+- **Lossy compression**: compression that drops detail that the eye does not see well, for example JPEG. The decoded pixels are not the same as the original pixels.
 - **Margin collapsing**: two adjacent vertical margins overlap. The gap is the larger margin, not the sum of both.
 - **Margin**: the clear space outside the border, between a box and its neighbors.
 - **media attribute**: the attribute of `<link>` and `<style>` that names the devices for a stylesheet, for example `screen` or `print`.
@@ -134,7 +138,9 @@ The terms that the code comments and the chapters use.
 - **Relative reference**: a URL without some of its parts, for example `/about` or `img/logo.png`.
 - **Reload**: loading the current page again from the network.
 - **rem**: a unit equal to the font size of the root element, 16px by default.
+- **Replaced element**: an element whose content comes from outside the document, for example `<img>`. Layout treats it as one box of a known size.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
+- **RGBA**: a pixel format with four channels: red, green, blue, and alpha, each from 0 to 255.
 - **Rule**: selectors and a block of declarations, for example `h1 { color: red }`.
 - **Same document**: two URLs that differ only in their fragments. They point to one page.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
