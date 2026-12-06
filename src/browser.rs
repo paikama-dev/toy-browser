@@ -23,6 +23,9 @@
 //! visible part is the "viewport". The scroll value is the page y that shows at the top of
 //! the viewport.
 //!
+//! Fragment navigation: a link to "#section" on the same page does not load anything. It
+//! scrolls to the element with `id="section"`.
+//!
 //! Error pages: if a page does not load, the browser shows a page with the error message,
 //! so the user always sees a page and can go back.
 
@@ -66,6 +69,9 @@ pub struct Browser {
     viewport: (f32, f32),
     /// The pixels of the last frame. A new frame of the same size uses them again.
     canvas: Canvas,
+    /// A fragment ("#section") to scroll to at the next render. The scroll position comes
+    /// from the layout, and the layout needs the viewport width of a render.
+    pending_fragment: Option<String>,
 }
 
 impl Browser {
@@ -86,6 +92,7 @@ impl Browser {
             scroll: 0.0,
             max_scroll: f32::MAX,
             viewport: (0.0, 0.0),
+            pending_fragment: None,
             canvas: Canvas::new(0, 0),
         };
         // The first history entry is the final URL, after redirects.
@@ -119,10 +126,12 @@ impl Browser {
 
     /// Resets the view for a new page.
     ///
-    /// The page starts at its top. The address bar shows the new URL and loses its focus.
+    /// The page starts at its top, unless its URL has a fragment. The address bar shows
+    /// the new URL and loses its focus.
     fn shown(&mut self) {
         self.scroll = 0.0;
         self.max_scroll = f32::MAX;
+        self.pending_fragment = self.page.url.fragment.clone();
         self.address.show(&self.page.url.to_string());
     }
 
@@ -198,6 +207,10 @@ impl Browser {
                 if let Some(href) = self.link_at(x, y).map(str::to_string) {
                     // `href` can be relative ("next.html"). Resolve it against the page URL.
                     match self.page.url.join(&href) {
+                        // A link to a part of this page ("#section") only scrolls.
+                        Ok(url) if url.fragment.is_some() && url.same_document(&self.page.url) => {
+                            self.pending_fragment = url.fragment;
+                        }
                         Ok(url) => self.navigate(&url),
                         Err(e) => eprintln!("cannot follow link {href:?}: {e}"),
                     }
@@ -242,8 +255,19 @@ impl Browser {
         // A page shorter than the viewport cannot scroll: its maximum scroll is 0.
         let layout = self.page.layout(&mut self.fonts, viewport_width);
         self.max_scroll = (layout.content.height - viewport_height).max(0.0);
+        // Scroll to the element whose `id` is the fragment. An empty fragment or "top" is the
+        // top of the page. If no element has the id, the scroll position does not change.
+        if let Some(fragment) = self.pending_fragment.take() {
+            // The fragment is percent-encoded in the URL: "#caf%C3%A9" is the id "café".
+            let fragment = crate::url::decode(&fragment);
+            if fragment.is_empty() || fragment.eq_ignore_ascii_case("top") {
+                self.scroll = 0.0;
+            } else if let Some(y) = layout.find_id(&fragment) {
+                self.scroll = y;
+            }
+        }
         // A new width can make the page shorter, so the old scroll value can be too large.
-        self.scroll = self.scroll.min(self.max_scroll);
+        self.scroll = self.scroll.clamp(0.0, self.max_scroll);
 
         // Make a new canvas only when the window size changes.
         if (self.canvas.width, self.canvas.height) != (width, height) {
@@ -311,6 +335,22 @@ mod tests {
         assert_eq!(b.title(), "First");
         b.forward();
         assert_eq!(b.title(), "Second");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // A "#end" link on the same page scrolls, and does not add a history entry.
+    #[test]
+    fn fragment_link_scrolls_without_a_new_history_entry() {
+        let html = format!(
+            "<body style='margin:0'><a href='#end'>go</a>{}<p id=end>end</p><a href='#top'>top</a>",
+            "<p>line</p>".repeat(200)
+        );
+        let (mut b, dir) = browser_for("fragment.html", &html);
+        b.render(800, 600, 1.0);
+        b.click(5.0, chrome::HEIGHT + 5.0);
+        b.render(800, 600, 1.0);
+        assert!(b.scroll > 0.0);
+        assert!(!b.history.can_go_back());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

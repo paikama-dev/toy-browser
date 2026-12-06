@@ -18,7 +18,7 @@
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
 //! screenshots to PNG files, style (matching, cascade, inheritance, computed values), layout
 //! (block and inline), paint (display list: backgrounds, borders, colored text, underlines),
-//! interaction (scrolling, address bar, links, back and forward).
+//! interaction (scrolling, address bar, links, back and forward, scroll to a `#fragment`).
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
@@ -34,8 +34,8 @@
 //! - `--screenshot PATH` renders one frame (with the address bar) to a PNG file and does not
 //!   open a window. `--scroll PIXELS` scrolls the page down first.
 //! - Without an option, the browser opens a window that shows the page.
-//! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps
-//!   go to stdout.
+//! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps go
+//!   to stdout.
 
 mod app;
 mod browser;

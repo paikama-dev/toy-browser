@@ -7,7 +7,7 @@
 //! ```text
 //! input:  "https://example.com:8443/docs/a.html?q=rust#intro"   (a string)
 //! output: Url { scheme: Https, host: "example.com", port: 8443,
-//!               path: "/docs/a.html?q=rust" }
+//!               path: "/docs/a.html?q=rust", fragment: Some("intro") }
 //! ```
 //!
 //! The parts of a URL. The URL Standard (WHATWG) and RFC 3986 define these names:
@@ -44,7 +44,7 @@
 //! gets both parts in the request line, so this toy keeps them together in `Url::path`.
 //!
 //! Fragment. The fragment starts with '#'. It names a part of the page, for example a
-//! heading. The browser does not send it to the server. This toy removes it from the URL.
+//! heading. The browser does not send it to the server. It uses it to scroll the page.
 //!
 //! Percent-encoding. Some bytes cannot be in a URL, for example a space or a byte that
 //! is not ASCII. Percent-encoding writes such a byte as '%' and two hex digits: a space
@@ -97,7 +97,6 @@ impl Scheme {
 
 /// A parsed URL, for example `https://example.com:8443/index.html#intro`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// A parsed URL, for example `https://example.com:8443/index.html`.
 pub struct Url {
     /// The protocol, from the text before "://".
     pub scheme: Scheme,
@@ -109,6 +108,9 @@ pub struct Url {
     /// For HTTP URLs it also holds the query, for example `/search?q=rust`.
     /// It is percent-encoded (a space is `%20`) and has no "." or ".." segments.
     pub path: String,
+    /// The part after '#', without the '#'. It names a part of the page, so the browser
+    /// does not send it to the server.
+    pub fragment: Option<String>,
 }
 
 impl Url {
@@ -140,8 +142,8 @@ impl Url {
         };
 
         // Remove the fragment first. A '#' ends the URL, so a '?' or '/' after it is
-        // part of the fragment. The browser does not send the fragment to the server.
-        let rest = rest.split('#').next().unwrap_or("");
+        // part of the fragment.
+        let (rest, fragment) = split_fragment(rest);
 
         if scheme == Scheme::File {
             // "file:///tmp/a.html" or "file://localhost/tmp/a.html". A file has no query.
@@ -152,6 +154,7 @@ impl Url {
                 host: String::new(),
                 port: 0,
                 path: normalize(rest.find('/').map_or("/", |i| &rest[i..])),
+                fragment,
             });
         }
 
@@ -196,6 +199,7 @@ impl Url {
             host: host.to_ascii_lowercase(),
             port,
             path: normalize(&path),
+            fragment,
         })
     }
 
@@ -209,7 +213,7 @@ impl Url {
     /// | `z.html`            | `https://a.com/x/z.html`               |
     /// | `../z.html`         | `https://a.com/z.html`                 |
     /// | `?q=1`              | `https://a.com/x/y.html?q=1`           |
-    /// | `#top`              | `https://a.com/x/y.html`               |
+    /// | `#top`              | `https://a.com/x/y.html#top`           |
     ///
     /// A reference with a scheme that the browser cannot load, for example `mailto:a@b.c`
     /// or `javascript:void(0)`, is an error.
@@ -234,8 +238,9 @@ impl Url {
             return Url::parse(&format!("{}://{rest}", self.scheme.name()));
         }
 
-        // Remove the fragment. This toy does not keep fragments, so "#top" gives the base URL.
-        let reference = reference.split_once('#').map_or(reference, |(r, _)| r);
+        // The fragment of the reference replaces the fragment of the base. A reference
+        // without a fragment gives a URL without a fragment.
+        let (reference, fragment) = split_fragment(reference);
         // The base path without its query: "/x/y.html?q=1" gives "/x/y.html".
         let base = self
             .path
@@ -259,6 +264,7 @@ impl Url {
         // `normalize` removes the ".." segments that the step above can add.
         Ok(Url {
             path: normalize(&path),
+            fragment,
             ..self.clone()
         })
     }
@@ -273,6 +279,32 @@ impl Url {
         } else {
             format!("{}:{}", self.host, self.port)
         }
+    }
+
+    /// Returns true if `other` is the same page, maybe with another fragment.
+    ///
+    /// A click on `#section` must scroll the current page, not load it again. The
+    /// browser uses this check to see the difference.
+    pub fn same_document(&self, other: &Url) -> bool {
+        // Compare copies that have no fragment.
+        Url {
+            fragment: None,
+            ..self.clone()
+        } == Url {
+            fragment: None,
+            ..other.clone()
+        }
+    }
+}
+
+/// Splits "a.html#top" into "a.html" and `Some("top")`.
+///
+/// The first '#' starts the fragment. A later '#' is part of the fragment text.
+/// "a.html#" gives `Some("")`: an empty fragment is not the same as no fragment.
+fn split_fragment(s: &str) -> (&str, Option<String>) {
+    match s.split_once('#') {
+        Some((rest, fragment)) => (rest, Some(fragment.to_string())),
+        None => (s, None),
     }
 }
 
@@ -382,10 +414,10 @@ fn remove_dot_segments(path: &str) -> String {
     result
 }
 
-/// Writes the URL in its text form, for example `http://localhost:8000/a?q=1`.
+/// Writes the URL in its text form, for example `http://localhost:8000/a?q=1#top`.
 /// The address bar and the log lines show this form.
 impl std::fmt::Display for Url {
-    /// Writes scheme, "://", authority, and path (with query).
+    /// Writes scheme, "://", authority, path (with query), and "#fragment" if there is one.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
@@ -393,7 +425,11 @@ impl std::fmt::Display for Url {
             self.scheme.name(),
             self.authority(),
             self.path
-        )
+        )?;
+        if let Some(fragment) = &self.fragment {
+            write!(f, "#{fragment}")?;
+        }
+        Ok(())
     }
 }
 
@@ -420,14 +456,14 @@ mod tests {
         assert_eq!(url.port, 443);
     }
 
-    // All parts of a full URL go to the correct field. The query stays in the path, and
-    // the fragment is removed.
+    // All parts of a full URL go to the correct field. The query stays in the path.
     #[test]
     fn http_with_port_path_query_and_fragment() {
         let url = Url::parse("http://localhost:8000/a/b.html?q=1#top").unwrap();
         assert_eq!(url.host, "localhost");
         assert_eq!(url.port, 8000);
         assert_eq!(url.path, "/a/b.html?q=1");
+        assert_eq!(url.fragment.as_deref(), Some("top"));
     }
 
     // A '?' directly after the host ends the authority, and the path becomes "/".
@@ -540,11 +576,13 @@ mod tests {
     #[test]
     fn join_fragments_and_other_schemes() {
         let base = Url::parse("https://a.com/x/y.html").unwrap();
-        assert_eq!(base.join("#top").unwrap(), base);
+        let top = base.join("#top").unwrap();
+        assert!(top.same_document(&base));
+        assert_eq!(top.fragment.as_deref(), Some("top"));
         assert_eq!(base.join("").unwrap(), base);
         assert_eq!(
             base.join("z.html#part").unwrap().to_string(),
-            "https://a.com/x/z.html"
+            "https://a.com/x/z.html#part"
         );
         assert!(base.join("mailto:someone@example.com").is_err());
         assert!(base.join("javascript:void(0)").is_err());

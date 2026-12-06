@@ -65,6 +65,9 @@
 //!
 //! Hit testing: when the user clicks, the browser must find what is under the mouse
 //! pointer. `LayoutBox::link_at` walks the layout tree and returns the link at a point.
+//!
+//! Fragment scrolling: a URL can end with `#name`. The browser then scrolls to the element
+//! with `id="name"`. `LayoutBox::find_id` returns the y position of that element.
 
 mod block;
 mod inline;
@@ -132,6 +135,8 @@ pub enum BoxKind {
 pub struct LayoutBox {
     /// What made the box: an element, or inline content.
     pub kind: BoxKind,
+    /// The `id` attribute of the element. A link to `#id` scrolls to this box.
+    pub id: Option<String>,
     /// The content area. The padding, border, and margin are outside it.
     pub content: Rect,
     /// The space between the content and the border, on each side.
@@ -206,6 +211,7 @@ impl LayoutBox {
     fn new(kind: BoxKind) -> LayoutBox {
         LayoutBox {
             kind,
+            id: None,
             content: Rect::default(),
             padding: Edges::default(),
             border: Edges::default(),
@@ -254,6 +260,17 @@ impl LayoutBox {
             }
         }
         self.children.iter().find_map(|c| c.link_at(x, y))
+    }
+
+    /// Returns the top of the border box of the box with `id`, if there is one.
+    ///
+    /// The browser scrolls to this y position for a URL that ends with `#id`.
+    /// If two elements have the same id, the first in tree order wins, as in HTML.
+    pub fn find_id(&self, id: &str) -> Option<f32> {
+        if self.id.as_deref() == Some(id) {
+            return Some(self.border_box().y);
+        }
+        self.children.iter().find_map(|c| c.find_id(id))
     }
 
     /// Returns the tree as indented text, with the position and size of each box,

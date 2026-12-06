@@ -433,3 +433,21 @@ Real browsers also keep the scroll position and the form data, and sometimes the
 `src/chrome.rs` (the buttons in `hit` and `draw`), `src/app.rs` (Cmd+[ and Cmd+]), in this order.
 
 **Try:** `cargo run`, click the link, then press Cmd+[ to go back
+
+### 21. Scroll to the #fragment of a URL
+
+A URL can end with a fragment, for example `page.html#history`. The fragment names a part of the page.
+Before this step, the browser removed the fragment when it parsed a URL. Now `Url` keeps it in the `fragment` field.
+The browser does not send the fragment to the server. It uses the fragment to choose a scroll position.
+The fragment names the element that has the same `id` attribute, for example `<h2 id="history">`.
+Layout copies the `id` of each element to its block box. `LayoutBox::find_id` returns the top of the box with that id.
+The scroll position comes from the layout, and the layout needs the viewport width. So the browser keeps the fragment in `pending_fragment` until the next render.
+An empty fragment or `#top` scrolls to the top of the page. An unknown id does not change the scroll position.
+A link to `#section` on the same page does not load the page again. `Url::same_document` compares two URLs without their fragments.
+Such a link only scrolls, and it does not add a history entry.
+A redirect without a fragment keeps the fragment of the request. This follows the HTTP specification.
+
+**Read:** `src/url.rs` (`split_fragment`, `join`, and `same_document`), `src/layout/mod.rs` (`id` and `find_id`),
+`src/browser.rs` (`pending_fragment` in `shown`, `click`, and `render`), `src/net.rs` (the redirect loop), in this order.
+
+**Try:** `cargo run -- --screenshot frag.png "https://en.wikipedia.org/wiki/Web_browser#History"`

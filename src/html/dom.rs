@@ -122,6 +122,14 @@ impl Node {
         }
     }
 
+    /// Returns the value of the attribute `name` if this node is an element.
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        match &self.kind {
+            NodeKind::Element(e) => e.attr(name),
+            _ => None,
+        }
+    }
+
     /// Returns the first element with the tag `tag`, in document order.
     ///
     /// Document order is depth-first: a node comes before its children, and its children come before

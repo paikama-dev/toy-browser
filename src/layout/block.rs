@@ -82,6 +82,8 @@ fn layout_block(node: &StyledNode, container: Rect, top: f32, fonts: &mut Fonts)
     b.border.bottom = style.border_width[2];
     b.background = style.background_color;
     b.border_color = style.border_color;
+    // Keep the `id` attribute. A link to "#id" scrolls to this box.
+    b.id = node.node.attr("id").map(str::to_string);
 
     b.content.x = container.x + b.margin.left + b.border.left + b.padding.left;
     b.content.y = top + b.margin.top + b.border.top + b.padding.top;

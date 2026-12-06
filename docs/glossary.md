@@ -61,6 +61,7 @@ The terms that the code comments and the chapters use.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
 - **Focus**: the state of a control that gets the keyboard input. Without focus, the keys scroll the page.
 - **Font face**: one set of glyph shapes in a font family, for example Arial Bold.
+- **Fragment navigation**: a scroll to the element whose `id` is the fragment of the URL. It does not load the page again.
 - **Fragment**: the part of a URL after '#'. It names a part of the page, and the browser does not send it to the server.
 - **Frame buffer**: the memory that holds the pixels of one frame, row by row from the top-left corner.
 - **Frame**: one full picture of the window contents.
@@ -76,6 +77,7 @@ The terms that the code comments and the chapters use.
 - **HTML**: the Hypertext Markup Language. It marks the parts of a page with tags, for example `<p>Hello</p>`.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
+- **id attribute**: an attribute that gives an element a name in the page, for example `<h2 id="history">`. A fragment refers to this name.
 - **Implied end tag**: an end tag that the author can leave out, for example `</li>` before the next `<li>`.
 - **`!important`**: a mark at the end of a declaration. It makes the declaration win over normal declarations.
 - **Inheritance**: a child element gets the value of a property from its parent when no rule sets it.
@@ -125,6 +127,7 @@ The terms that the code comments and the chapters use.
 - **rem**: a unit equal to the font size of the root element, 16px by default.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
 - **Rule**: selectors and a block of declarations, for example `h1 { color: red }`.
+- **Same document**: two URLs that differ only in their fragments. They point to one page.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
 - **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
 - **Screenshot**: an image file of one frame. This browser draws it without a window.

@@ -120,7 +120,11 @@ pub fn fetch(url: &Url) -> Result<Response, String> {
             .get("location")
             .ok_or_else(|| format!("redirect {} has no Location header", response.status))?;
         // The Location value can be relative, for example "/new-page".
-        let next = url.join(location)?;
+        let mut next = url.join(location)?;
+        // A Location without a fragment keeps the fragment of the request.
+        if next.fragment.is_none() {
+            next.fragment = url.fragment.clone();
+        }
         eprintln!("{} {} -> {next}", response.status, response.reason);
         url = next;
     }
