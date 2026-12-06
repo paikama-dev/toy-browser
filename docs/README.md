@@ -22,12 +22,14 @@ flowchart LR
     fetch["fetch: HTTP, HTTPS"]
     tok["HTML tokenizer"]
     tree["tree builder: DOM"]
+    css["CSS parser"]
     canvas["canvas: pixels"]
     window["window"]
     url --> fetch
     fetch -->|HTML text| tok
     tok -->|tokens| tree
     tree -->|visible text| canvas
+    tree -->|style elements| css
     canvas -->|frame| window
 ```
 
@@ -190,3 +192,22 @@ Log lines go to stderr, so the `--dump-dom` output on stdout contains only the t
 `visible_text`), `src/main.rs` (`--dump-dom`), in this order.
 
 **Try:** `cargo run -- --dump-dom https://example.com`
+
+### 09. Parse CSS from style elements
+
+HTML gives the structure of a page. CSS (Cascading Style Sheets) gives its look.
+A stylesheet is a list of rules, for example `p.intro { color: red; margin: 0 8px }`.
+A rule has selectors before the `{` and declarations in the braces.
+A selector tells which elements the rule applies to. A declaration sets one property to a value.
+This step reads the CSS in all `<style>` elements of the page and parses it as one stylesheet.
+It changes each value into a typed `Value`: a keyword, a length, a percentage, a number, a color, or a string.
+CSS has a forgiving error rule. The parser drops a rule with a selector that it does not know.
+It drops a declaration that is not valid, and keeps the other declarations of the rule.
+So an old browser can skip new CSS features and still use the other rules.
+The parser also skips at-rules such as `@media` and `@import`.
+The browser does not apply the rules to the page yet. `--dump-css` prints them.
+
+**Read:** `src/css/stylesheet.rs` (rules, selectors, declarations, and values), `src/css/parser.rs` (the three
+levels of the parser and the error rules), `src/main.rs` (how the `<style>` text is collected), in this order.
+
+**Try:** `cargo run -- --dump-css https://example.com`

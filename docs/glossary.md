@@ -6,6 +6,7 @@ The terms that the code comments and the chapters use.
 - **Alpha blending**: mixing a color into a pixel with an alpha: `new = (fg * a + bg * (255 - a)) / 255`.
 - **Alpha**: the opacity of a color, from 0 (fully transparent) to 255 (fully opaque).
 - **Ascent**: the distance from the top of a line to its baseline.
+- **At-rule**: a CSS rule that starts with `@`, for example `@media` or `@import`.
 - **Attribute**: a `name=value` pair in a start tag, for example `href="/about"` in `<a href="/about">`.
 - **Authority**: the part of a URL between "//" and the next '/', '?', or '#'. It holds the user info, the host, and the port.
 - **Base URL**: the URL that a relative reference is relative to, for example the URL of the current page.
@@ -18,7 +19,11 @@ The terms that the code comments and the chapters use.
 - **Chunk extension**: text after ';' on a chunk length line. This browser ignores it.
 - **Chunk**: one part of a chunked body.
 - **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
+- **Combinator**: the link between two compound selectors. A space means "inside", and `>` means "direct child".
+- **Compound selector**: the conditions on one element, for example `p.intro` (tag `p` and class `intro`).
 - **Coverage**: how much of a pixel is inside a glyph, from 0 (empty) to 255 (full ink).
+- **CSS**: Cascading Style Sheets. The language that tells the browser how each element looks.
+- **Declaration**: one `property: value` pair in a rule, for example `margin: 0 8px`.
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
 - **Doctype**: the `<!doctype html>` line at the start of a page. It tells the browser that the page uses modern HTML.
@@ -40,6 +45,7 @@ The terms that the code comments and the chapters use.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
 - **Implied end tag**: an end tag that the author can leave out, for example `</li>` before the next `<li>`.
+- **`!important`**: a mark at the end of a declaration. It makes the declaration win over normal declarations.
 - **Insertion mode**: the state of the tree builder. It tells where in the page the builder is, for example "in head".
 - **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
 - **Line height**: the distance from one baseline to the next.
@@ -52,6 +58,7 @@ The terms that the code comments and the chapters use.
 - **Physical pixel**: one dot of the display.
 - **Pixel format**: the layout of one pixel in memory. This browser uses `0x00RRGGBB` in one `u32`.
 - **Port**: a number from 0 to 65535 that selects one program on the server. The default port of `http` is 80.
+- **Property**: the name of one style feature, for example `color`, `margin`, or `display`.
 - **Query**: the part of a URL after '?' that gives parameters, for example `?q=rust`.
 - **Rasterize**: to change the outlines of a glyph into pixels.
 - **Raw text element**: an element whose content is not HTML, for example `<script>` or `<style>`. A `<` in it does not start a tag.
@@ -59,12 +66,16 @@ The terms that the code comments and the chapters use.
 - **Redraw request**: a request to the operating system for a new frame. The system sends `RedrawRequested` when it is time to draw.
 - **Relative reference**: a URL without some of its parts, for example `/about` or `img/logo.png`.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
+- **Rule**: selectors and a block of declarations, for example `h1 { color: red }`.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
 - **Scheme-relative reference**: a reference that starts with "//", for example `//cdn.example.com/a.css`. It keeps only the scheme of the base URL.
+- **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
+- **Specificity**: three numbers (ids, classes, tags) that measure how exact a selector is. `#main` is (1,0,0).
 - **Stack of open elements**: the elements that the tree builder opened and did not close.
 - **Status code**: the number in the status line. 2xx is success, 3xx is a redirect, 4xx and 5xx are errors.
 - **Status line**: the first line of an HTTP response, for example `HTTP/1.1 200 OK`.
 - **stdout and stderr**: the two output streams of a program. The browser writes dumps to stdout and log lines to stderr.
+- **Stylesheet**: a list of CSS rules, for example the content of a `<style>` element.
 - **Tag**: a name in angle brackets. A start tag (`<p>`) opens an element, and an end tag (`</p>`) closes it.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
 - **Text node**: a node that holds a run of text between tags.

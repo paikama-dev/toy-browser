@@ -153,6 +153,18 @@ impl Node {
         self.children.iter().find_map(|c| c.find(tag))
     }
 
+    /// Adds all elements with the tag `tag` to `out`, in document order.
+    ///
+    /// For example, `main.rs` uses it to find all `<style>` elements.
+    pub fn find_all<'a>(&'a self, tag: &str, out: &mut Vec<&'a Node>) {
+        if self.tag() == Some(tag) {
+            out.push(self);
+        }
+        for child in &self.children {
+            child.find_all(tag, out);
+        }
+    }
+
     /// Returns the text in this node and all its descendants, joined.
     ///
     /// Comments do not count as text. For example, `<p>a<b>b</b><!--x--></p>` gives "ab".

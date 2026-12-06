@@ -15,19 +15,23 @@
 //!    -> app (window) or screenshot (PNG file)
 //! ```
 //!
-//! Done: fetch (http, https, file), HTML parse to a DOM tree. The window shows the visible text.
+//! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks.
+//! The window shows the visible text.
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
 //! many processes for security and the GPU for drawing. This toy has no JavaScript.
 //!
-//! Usage: `browser [--dump-dom] [URL]`
+//! Usage: `browser [--dump-dom] [--dump-css] [URL]`
 //! - `--dump-dom` prints the DOM tree and does not open a window.
+//! - `--dump-css` prints the parsed CSS rules and does not open a window.
 //! - Without an option, the browser opens a window that shows the visible text of the page.
-//! - Log lines (request, redirects, status, headers) go to stderr. The DOM dump goes to stdout.
+//! - Log lines (request, redirects, status, headers, CSS rule count) go to stderr. The dumps
+//!   go to stdout.
 
 mod app;
 mod canvas;
+mod css;
 mod html;
 mod net;
 mod url;
@@ -48,17 +52,19 @@ fn main() {
     }
 }
 
-/// Reads the command line, loads the URL, and does one of two things: prints the DOM tree, or
-/// opens a window. Returns `Err` for a bad option, a bad URL, a missing font, a failed load, or
-/// a window error.
+/// Reads the command line, loads the URL, and does one of two things: prints dumps, or opens a
+/// window. Returns `Err` for a bad option, a bad URL, a missing font, a failed load, or a window
+/// error.
 fn run() -> Result<(), String> {
     let mut dump_dom = false;
+    let mut dump_css = false;
     let mut input = None;
     // Read the options. `skip(1)` drops the program name. A word that does not start with "--"
     // is the URL.
     for arg in std::env::args().skip(1) {
         match arg.as_str() {
             "--dump-dom" => dump_dom = true,
+            "--dump-css" => dump_css = true,
             flag if flag.starts_with("--") => return Err(format!("unknown option: {flag}")),
             _ => input = Some(arg),
         }
@@ -82,9 +88,32 @@ fn run() -> Result<(), String> {
 
     // Parse the HTML text into a DOM tree. The parser never fails: each text gives a tree.
     let document = html::parse(&response.text());
-    // Dump mode: print the DOM tree as indented text, and do not open a window.
+
+    // Join the text of all <style> elements, in document order, and parse it as one stylesheet.
+    let mut style_elements = Vec::new();
+    document.find_all("style", &mut style_elements);
+    let css_source = style_elements
+        .iter()
+        .map(|n| n.text_content())
+        .collect::<Vec<_>>()
+        .join("\n");
+    // The parser drops the rules and the declarations that are not valid. It never fails.
+    let stylesheet = css::parse(&css_source);
+    // Log the number of rules, so the reader can see how much of the page CSS the parser read.
+    eprintln!(
+        "CSS: {} rules from {} <style> elements",
+        stylesheet.rules.len(),
+        style_elements.len()
+    );
+
+    // Dump mode: print the output of each requested stage as text, and do not open a window.
     if dump_dom {
         print!("{}", document.dump());
+    }
+    if dump_css {
+        print!("{stylesheet}");
+    }
+    if dump_dom || dump_css {
         return Ok(());
     }
 
