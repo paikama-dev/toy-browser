@@ -19,7 +19,7 @@ The diagram shows the stages that exist at this commit.
 ```mermaid
 flowchart LR
     url["URL"]
-    fetch["fetch: HTTP"]
+    fetch["fetch: HTTP, HTTPS"]
     canvas["canvas: pixels"]
     window["window"]
     url --> fetch
@@ -85,3 +85,23 @@ Real browsers also decode compressed bodies (gzip, br) and read the `charset` of
 call to `text`), in this order.
 
 **Try:** `cargo test chunk`
+
+### 04. Load https pages
+
+Most web sites use `https://`, not `http://`.
+HTTPS puts TLS (Transport Layer Security) between TCP and HTTP.
+TLS encrypts the bytes, so other computers on the network cannot read or change them.
+At the start, the browser and the server do a TLS handshake.
+In the handshake, the server sends a certificate that names the host.
+A certificate authority signs the certificate, and the operating system keeps a list of trusted authorities.
+The browser checks the signature and the host name. Then both sides agree on keys.
+After the handshake, the HTTP text is the same as before.
+So one function, `exchange`, sends the request on a plain TCP stream or on a TLS stream.
+The `native-tls` crate uses the TLS code of the operating system.
+The browser makes one TLS connector and uses it for all https requests.
+The default port of `https` is 443. The URL parser also removes the `#fragment` now.
+
+**Read:** `src/url.rs` (`Scheme::Https` and `default_port`), `src/net.rs` (`fetch_http` and `exchange`),
+in this order.
+
+**Try:** `cargo run -- https://example.com`

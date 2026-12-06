@@ -4,7 +4,7 @@
 //! URL -> fetch -> HTML parse -> DOM -> CSS parse -> style -> layout -> paint -> pixels
 //!
 //! ```text
-//! "http://example.com"                          a string that the user types
+//! "https://example.com"                         a string that the user types
 //!    -> url::Url                                scheme, host, port, path
 //!    -> net::fetch                              the bytes of the page (HTTP response body)
 //!    -> html parse -> DOM tree                  elements and text nodes
@@ -15,7 +15,7 @@
 //!    -> app (window) or screenshot (PNG file)
 //! ```
 //!
-//! Done: fetch (http, file), a window that shows the response text.
+//! Done: fetch (http, https, file), a window that shows the response text.
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
@@ -33,7 +33,7 @@ mod url;
 use winit::event_loop::EventLoop;
 
 /// The page that the browser loads when the command line gives no URL.
-const DEFAULT_URL: &str = "http://example.com";
+const DEFAULT_URL: &str = "https://example.com";
 /// The font file for all text. Arial is part of macOS.
 const FONT_PATH: &str = "/System/Library/Fonts/Supplemental/Arial.ttf";
 

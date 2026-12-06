@@ -2,11 +2,14 @@
 //!
 //! This module gets the bytes of a page. For `http://` URLs it opens a TCP
 //! connection, sends an HTTP/1.1 request as plain text, and reads the response.
+//! For `https://` URLs it does the same, but first it starts TLS on the TCP
+//! connection. TLS encrypts the bytes and checks the server certificate.
+//! The HTTP text in the encrypted connection is the same.
 //! For `file://` URLs it reads the file from disk.
 //!
 //! ```text
-//! Url ──> fetch ──> connect (TCP) ──> send request ──> read response ──> Response
-//!                                                        (status, headers, bytes)
+//! Url ──> fetch ──> connect (TCP) ──> [TLS] ──> send request ──> read response ──> Response
+//!                                                                  (status, headers, bytes)
 //! ```
 //!
 //! TCP. The Transmission Control Protocol gives a reliable stream of bytes between two
@@ -42,6 +45,12 @@
 //! parts. Each part starts with its length in hexadecimal. A part of length 0 ends the
 //! body. The server uses this when it does not know the full length before it starts.
 //!
+//! HTTPS. `https://` puts TLS (Transport Layer Security) between TCP and HTTP. In the
+//! TLS handshake, the server sends a certificate. A certificate authority (CA) signs the
+//! certificate, and the operating system keeps a list of trusted CA certificates. The
+//! browser checks the signature and checks that the certificate names the host. Then
+//! both sides agree on keys, and TLS encrypts all later bytes.
+//!
 //! Timeouts. A server can stop and send nothing. Without a limit, the browser waits for
 //! a very long time. So each read has a timeout.
 //!
@@ -52,6 +61,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crate::url::{Scheme, Url};
@@ -86,7 +96,7 @@ impl Response {
 /// fails.
 pub fn fetch(url: &Url) -> Result<Response, String> {
     match url.scheme {
-        Scheme::Http => fetch_http(url),
+        Scheme::Http | Scheme::Https => fetch_http(url),
         Scheme::File => fetch_file(url),
     }
 }
@@ -104,20 +114,47 @@ fn fetch_file(url: &Url) -> Result<Response, String> {
     })
 }
 
-/// Loads an `http://` URL: connects, sends the request, and parses the response.
-/// Returns `Err` if a network step fails or the response is not valid HTTP.
+/// Loads an `http://` or `https://` URL: connects, starts TLS for https, sends the
+/// request, and parses the response. Returns `Err` if a network step fails or the
+/// response is not valid HTTP.
 fn fetch_http(url: &Url) -> Result<Response, String> {
     // TCP connects to "host:port". `TcpStream::connect` asks DNS for the IP addresses of
     // the host first.
     let address = format!("{}:{}", url.host, url.port);
-    let mut stream =
+    let tcp =
         TcpStream::connect(&address).map_err(|e| format!("cannot connect to {address}: {e}"))?;
     // A read that waits longer than 10 seconds fails with an error. Then a server that
     // stops in the middle of a response cannot block the browser.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
+    tcp.set_read_timeout(Some(Duration::from_secs(10)))
         .map_err(|e| e.to_string())?;
 
+    let raw = if url.scheme == Scheme::Https {
+        // The TLS handshake uses the host name to check the server certificate.
+        // On macOS, native-tls uses the system Security framework and the system root certificates.
+        // One connector is enough for all requests.
+        // `OnceLock` makes the connector on the first https request. All later requests
+        // and all threads use the same one.
+        static CONNECTOR: OnceLock<Result<native_tls::TlsConnector, String>> = OnceLock::new();
+        let connector = CONNECTOR
+            .get_or_init(|| native_tls::TlsConnector::new().map_err(|e| e.to_string()))
+            .as_ref()
+            .map_err(Clone::clone)?;
+        // `connect` does the handshake on the TCP stream. It fails if the certificate is
+        // expired, not signed by a trusted CA, or for a different host name.
+        let tls = connector
+            .connect(&url.host, tcp)
+            .map_err(|e| format!("TLS handshake with {} failed: {e}", url.host))?;
+        exchange(tls, url)?
+    } else {
+        exchange(tcp, url)?
+    };
+
+    parse_response(&raw)
+}
+
+/// Sends the request on `stream` and reads the full response.
+/// `stream` is a plain TCP stream or a TLS stream: the HTTP text is the same for both.
+fn exchange<S: Read + Write>(mut stream: S, url: &Url) -> Result<Vec<u8>, String> {
     // "Connection: close" tells the server to close the socket after the
     // response. Then "read to end" gives us the full response.
     // HTTP/1.1 requires the `Host` header: one IP address can serve many sites, and the
@@ -141,8 +178,7 @@ fn fetch_http(url: &Url) -> Result<Response, String> {
     stream
         .read_to_end(&mut raw)
         .map_err(|e| format!("cannot read response: {e}"))?;
-
-    parse_response(&raw)
+    Ok(raw)
 }
 
 /// Splits raw response bytes into status, headers, and body.

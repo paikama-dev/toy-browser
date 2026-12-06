@@ -8,6 +8,8 @@ The terms that the code comments and the chapters use.
 - **Ascent**: the distance from the top of a line to its baseline.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
+- **Certificate**: a signed document that connects a host name to a public key.
+- **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
 - **Chunk extension**: text after ';' on a chunk length line. This browser ignores it.
 - **Chunk**: one part of a chunked body.
 - **Chunked transfer encoding**: a body format in which the server sends the body in parts, each with its length in hexadecimal. Length 0 ends the body.
@@ -16,12 +18,14 @@ The terms that the code comments and the chapters use.
 - **DNS**: the Domain Name System. It changes a host name into IP addresses.
 - **Event loop**: a loop that waits for an event, handles it, and waits again. Each GUI program has one.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
+- **Fragment**: the part of a URL after '#'. It names a part of the page, and the browser does not send it to the server.
 - **Frame buffer**: the memory that holds the pixels of one frame, row by row from the top-left corner.
 - **Frame**: one full picture of the window contents.
 - **Glyph**: the picture of one character in a font.
 - **Header**: one `Name: value` line in a request or a response. Header names are not case-sensitive.
 - **Host**: the name or the IP address of the server, for example `example.com`.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
+- **HTTPS**: HTTP inside a TLS connection. The default port is 443.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
@@ -38,6 +42,8 @@ The terms that the code comments and the chapters use.
 - **Status line**: the first line of an HTTP response, for example `HTTP/1.1 200 OK`.
 - **TCP**: the Transmission Control Protocol. It gives a reliable stream of bytes between two programs.
 - **Timeout**: a time limit for a network step. A step that takes longer fails with an error.
+- **TLS handshake**: the first messages of a TLS connection. The server sends its certificate, and both sides agree on keys.
+- **TLS**: Transport Layer Security. It encrypts the bytes of a connection and checks the identity of the server.
 - **U+FFFD**: the replacement character. It takes the place of bytes that are not valid UTF-8.
 - **URL**: the address of a resource, for example `http://example.com:8080/a.html?q=1`.
 - **UTF-8**: a text encoding that uses 1 to 4 bytes for each character.
