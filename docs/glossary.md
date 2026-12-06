@@ -27,6 +27,8 @@ The terms that the code comments and the chapters use.
 - **Computed value**: the value of a property after the browser computes it, for example `32px` for `2em`.
 - **Coverage**: how much of a pixel is inside a glyph, from 0 (empty) to 255 (full ink).
 - **CSS**: Cascading Style Sheets. The language that tells the browser how each element looks.
+- **CSS-wide keyword**: `inherit`, `initial`, or `unset`. Each property accepts these keywords.
+- **currentcolor**: a CSS keyword for the text color of the element. A border without a color uses it.
 - **Declaration**: one `property: value` pair in a rule, for example `margin: 0 8px`.
 - **Device scale factor**: the number of physical pixels in one logical pixel, for example 2 on a Retina display.
 - **display**: the CSS property that tells how an element takes part in layout: `block`, `inline`, or `none`.
@@ -36,6 +38,7 @@ The terms that the code comments and the chapters use.
 - **DOM**: the Document Object Model. The tree of nodes that the browser makes from the HTML of a page.
 - **Dot segment**: a path segment "." (this directory) or ".." (the parent directory).
 - **Element**: a node with a tag name and attributes, for example `<p class="x">`. It can contain other nodes.
+- **em**: a unit equal to the font size of the element. For `font-size` itself, the font size of the parent.
 - **Event loop**: a loop that waits for an event, handles it, and waits again. Each GUI program has one.
 - **File URL**: a URL with the `file` scheme, for example `file:///tmp/a.html`. It names a file on the local disk.
 - **Fragment**: the part of a URL after '#'. It names a part of the page, and the browser does not send it to the server.
@@ -52,6 +55,8 @@ The terms that the code comments and the chapters use.
 - **HTTPS**: HTTP inside a TLS connection. The default port is 443.
 - **Implied end tag**: an end tag that the author can leave out, for example `</li>` before the next `<li>`.
 - **`!important`**: a mark at the end of a declaration. It makes the declaration win over normal declarations.
+- **Inheritance**: a child element gets the value of a property from its parent when no rule sets it.
+- **Inherited property**: a property that uses inheritance, for example `color` or `font-size`. `margin` is not inherited.
 - **Initial value**: the value of a property when no rule sets it, for example `inline` for `display`.
 - **Inline element**: an element that flows in a line with text, for example `<span>`, `<a>`, or `<b>`.
 - **Inline style**: declarations in the `style` attribute of one element, for example `<p style="color: red">`.
@@ -61,6 +66,7 @@ The terms that the code comments and the chapters use.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
 - **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
+- **Longhand property**: a property that sets one value, for example `margin-top`.
 - **Lossless compression**: compression that keeps all the data, so the decoded data is the same as the input.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
 - **Origin**: the source of a stylesheet: the user agent (the browser), the author (the page), or the `style` attribute.
@@ -72,12 +78,14 @@ The terms that the code comments and the chapters use.
 - **PNG**: Portable Network Graphics. A lossless image format for pixel images.
 - **Port**: a number from 0 to 65535 that selects one program on the server. The default port of `http` is 80.
 - **Property**: the name of one style feature, for example `color`, `margin`, or `display`.
+- **pt**: a print point, 1/72 inch. 12pt is 16px.
 - **Query**: the part of a URL after '?' that gives parameters, for example `?q=rust`.
 - **Rasterize**: to change the outlines of a glyph into pixels.
 - **Raw text element**: an element whose content is not HTML, for example `<script>` or `<style>`. A `<` in it does not start a tag.
 - **Redirect**: a response with status 301, 302, 303, 307, or 308. It tells the browser to load the URL in the `Location` header.
 - **Redraw request**: a request to the operating system for a new frame. The system sends `RedrawRequested` when it is time to draw.
 - **Relative reference**: a URL without some of its parts, for example `/about` or `img/logo.png`.
+- **rem**: a unit equal to the font size of the root element, 16px by default.
 - **Request line**: the first line of an HTTP request, for example `GET /index.html HTTP/1.1`.
 - **Rule**: selectors and a block of declarations, for example `h1 { color: red }`.
 - **Scheme**: the part of a URL before "://". It selects the protocol, for example `http` or `file`.
@@ -85,6 +93,7 @@ The terms that the code comments and the chapters use.
 - **Screenshot**: an image file of one frame. This browser draws it without a window.
 - **Selector matching**: the test that tells if a selector applies to an element.
 - **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
+- **Shorthand property**: a property that sets several longhand properties, for example `margin` or `border`.
 - **Source order**: the position of a declaration in the CSS. For equal keys, the later declaration wins.
 - **Specificity**: three numbers (ids, classes, tags) that measure how exact a selector is. `#main` is (1,0,0).
 - **Specified value**: the value of a property after the cascade, before the browser computes it.

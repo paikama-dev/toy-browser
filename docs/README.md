@@ -275,3 +275,23 @@ The only computed property is still `display`.
 `src/main.rs` (the origin of each stylesheet), in this order.
 
 **Try:** `printf '<style>#a { display: inline } p { display: block }</style><p id=a>One</p><p>Two</p>' > /tmp/cascade.html`, then `cargo run -- --dump-style file:///tmp/cascade.html`
+
+### 13. Compute values and inherit properties
+
+The cascade gives the specified values: the CSS values that won, for example `font-size: 2em`.
+Later stages need simple values, for example a font size in pixels. Computing makes them.
+`em` is the font size of the element, `rem` is the font size of the root element, and `pt` is 1/72 inch.
+So `2em` becomes `32px` when the parent font size is 16px.
+A percentage of a width stays a percentage, because only layout knows the width of the container.
+Some properties are inherited: if no rule sets them, the element uses the value of its parent.
+Text properties such as `color` and `font-size` inherit. Box properties such as `margin` and `border` do not.
+A shorthand property sets several longhand properties: `margin: 0 8px` sets the four sides.
+The browser expands each shorthand into its longhands before the cascade picks the winners.
+A declaration with a value that does not fit the property is dropped, so an earlier valid value stays.
+The user-agent stylesheet now has all its rules: heading sizes, margins, bold, italic, and link colors.
+The window still shows only the visible text. The next steps use these values to lay out and paint the page.
+
+**Read:** `src/style/computed.rs` (`ComputedStyle`, `inherit`, `expand`, and `compute`), `src/style/ua.css`
+(the default styles), `src/style/mod.rs` (how `build` passes the parent style), in this order.
+
+**Try:** `cargo run -- --dump-style https://example.com`

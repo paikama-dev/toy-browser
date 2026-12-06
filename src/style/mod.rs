@@ -17,8 +17,8 @@
 //!      the `style` attribute wins over both.
 //!    - specificity: `#id` wins over `.class`, which wins over `tag`.
 //!    - source order: a later declaration wins.
-//! 3. Computing. Turn the winning values into computed values (see `computed.rs`). In this
-//!    step, the only property is `display`.
+//! 3. Computing. Turn the winning values into values that layout can use, and
+//!    take inherited properties from the parent (see `computed.rs`).
 //!
 //! An "origin" is the source of a stylesheet. The user agent (the browser) has a default
 //! stylesheet, `ua.css`. The author (the page) has `<style>` elements and `style` attributes.
@@ -45,8 +45,8 @@ use std::sync::LazyLock;
 
 use crate::css::{self, Declaration, Selector, Specificity, Stylesheet, Value};
 use crate::html::{Element, Node, NodeKind, collapse_whitespace, is_html_whitespace};
-pub use computed::{ComputedStyle, Display};
-use computed::{Specified, compute};
+pub use computed::{ComputedStyle, Display, Length};
+use computed::{SIDES, Specified, compute, expand};
 
 /// Where a stylesheet comes from. A later origin wins.
 ///
@@ -89,6 +89,7 @@ pub fn style_tree<'a>(document: &'a Node, sheets: &[(Origin, &Stylesheet)]) -> S
     // The document itself is not an element. It acts as a block with initial values.
     let root_style = ComputedStyle {
         display: Display::Block,
+        ..ComputedStyle::default()
     };
     // The list of open elements, from the root to the parent of the current node.
     // Selector matching reads it for the descendant and child combinators.
@@ -96,7 +97,7 @@ pub fn style_tree<'a>(document: &'a Node, sheets: &[(Origin, &Stylesheet)]) -> S
     let children = document
         .children
         .iter()
-        .filter_map(|child| build(child, &mut ancestors, sheets))
+        .filter_map(|child| build(child, &root_style, &mut ancestors, sheets))
         .collect();
     StyledNode {
         node: document,
@@ -107,19 +108,20 @@ pub fn style_tree<'a>(document: &'a Node, sheets: &[(Origin, &Stylesheet)]) -> S
 
 /// Styles `node` and its subtree. Returns `None` if the node is not shown.
 ///
-/// `ancestors` lists the ancestor elements. The function pushes `node` before it styles the
-/// children, and pops it after.
+/// `parent` is the computed style of the parent, for inheritance. `ancestors` lists the
+/// ancestor elements; the function pushes `node` before it styles the children, and pops it after.
 fn build<'a>(
     node: &'a Node,
+    parent: &ComputedStyle,
     ancestors: &mut Vec<&'a Element>,
     sheets: &[(Origin, &Stylesheet)],
 ) -> Option<StyledNode<'a>> {
     let element = match &node.kind {
-        // Text has no style of its own. In this step it gets the initial values: `display: inline`.
+        // Text has no style of its own. It inherits from its parent element.
         NodeKind::Text(_) => {
             return Some(StyledNode {
                 node,
-                style: ComputedStyle::default(),
+                style: ComputedStyle::inherit(parent),
                 children: Vec::new(),
             });
         }
@@ -130,7 +132,7 @@ fn build<'a>(
 
     // Steps 1 and 2 (matching and cascade), then step 3 (computing).
     let specified = cascade(element, ancestors, sheets);
-    let style = compute(&specified);
+    let style = compute(&specified, parent);
     // An element with `display: none` and all its descendants are not shown.
     if style.display == Display::None {
         return None;
@@ -141,7 +143,7 @@ fn build<'a>(
     let children = node
         .children
         .iter()
-        .filter_map(|child| build(child, ancestors, sheets))
+        .filter_map(|child| build(child, &style, ancestors, sheets))
         .collect();
     ancestors.pop();
 
@@ -227,7 +229,11 @@ fn cascade(
     matched.sort_by_key(|(key, _)| *key);
     let mut specified = Specified::new();
     for (_, decl) in matched {
-        specified.insert(decl.name.clone(), decl.values.clone());
+        // `expand` turns a shorthand into longhands, and drops a declaration that is not
+        // valid. So a later longhand overwrites one part of an earlier shorthand.
+        for (name, values) in expand(decl) {
+            specified.insert(name, values);
+        }
     }
     specified
 }
@@ -243,8 +249,7 @@ impl StyledNode<'_> {
     /// For example, `<h1>Head</h1><p>One   two<br>three</p>` gives "Head\nOne two\nthree".
     pub fn visible_text(&self) -> String {
         let mut out = String::new();
-        // The walk starts outside `<pre>`.
-        self.collect_visible_text(&mut out, false);
+        self.collect_visible_text(&mut out);
         // Each block adds a line break before and after it, so the text has empty lines and spaces at
         // the ends of lines. Remove them.
         out.lines()
@@ -255,12 +260,11 @@ impl StyledNode<'_> {
     }
 
     /// Adds the visible text of this node and its styled descendants to `out`.
-    ///
-    /// `in_pre` is true inside a `<pre>` element. There, text keeps its spaces and line breaks.
-    fn collect_visible_text(&self, out: &mut String, in_pre: bool) {
+    fn collect_visible_text(&self, out: &mut String) {
         match &self.node.kind {
-            // Text in `<pre>` keeps all its whitespace, for example the indentation of code.
-            NodeKind::Text(t) if in_pre => out.push_str(t),
+            // With `white-space: pre`, text keeps all its whitespace, for example the indentation of
+            // code. ua.css sets it on `<pre>`, and the text inherits it.
+            NodeKind::Text(t) if self.style.pre => out.push_str(t),
             // Other text shows each run of whitespace as one space.
             NodeKind::Text(t) => out.push_str(&collapse_whitespace(t)),
             // `<br>` is a line break. It has no content.
@@ -272,10 +276,8 @@ impl StyledNode<'_> {
                 if block {
                     out.push('\n');
                 }
-                // A `<pre>` element turns on `in_pre` for all its descendants.
-                let in_pre = in_pre || self.node.tag() == Some("pre");
                 for child in &self.children {
-                    child.collect_visible_text(out, in_pre);
+                    child.collect_visible_text(out);
                 }
                 if block {
                     out.push('\n');
@@ -284,8 +286,8 @@ impl StyledNode<'_> {
         }
     }
 
-    /// Returns the tree as indented text. Each element shows its `display` value.
-    /// `--dump-style` uses this.
+    /// Returns the tree as indented text. Each element shows the properties that do not
+    /// have their initial value. `--dump-style` uses this.
     pub fn dump(&self) -> String {
         let mut out = String::new();
         self.dump_into(&mut out, 0);
@@ -315,14 +317,100 @@ impl StyledNode<'_> {
     }
 }
 
-/// Returns the `display` value as CSS text, for example "display: block".
+/// Lists `display` and the properties that do not have their initial value.
+///
+/// Returns CSS-like text, for example "display: block; margin: 8px".
 fn summary(s: &ComputedStyle) -> String {
+    let initial = ComputedStyle::default();
     let display = match s.display {
         Display::Block => "block",
         Display::Inline => "inline",
         Display::None => "none",
     };
-    format!("display: {display}")
+    let mut parts = vec![format!("display: {display}")];
+    if s.font_size != initial.font_size {
+        parts.push(format!("font-size: {}px", round2(s.font_size)));
+    }
+    if s.color != initial.color {
+        parts.push(format!("color: {}", s.color));
+    }
+    if s.bold {
+        parts.push("font-weight: bold".into());
+    }
+    if s.italic {
+        parts.push("font-style: italic".into());
+    }
+    if s.underline {
+        parts.push("text-decoration: underline".into());
+    }
+    if s.pre {
+        parts.push("white-space: pre".into());
+    }
+    if s.text_align != initial.text_align {
+        parts.push(format!("text-align: {:?}", s.text_align).to_lowercase());
+    }
+    if s.background_color != initial.background_color {
+        parts.push(format!("background-color: {}", s.background_color));
+    }
+    if s.margin != initial.margin {
+        parts.push(format!(
+            "margin: {}",
+            sides(&s.margin.map(|l| l.to_string()))
+        ));
+    }
+    if s.padding != initial.padding {
+        parts.push(format!(
+            "padding: {}",
+            sides(&s.padding.map(|l| l.to_string()))
+        ));
+    }
+    // The border color has an effect only when a border has a width, so show them together.
+    if s.border_width != initial.border_width {
+        let widths = s.border_width.map(|w| format!("{}px", round2(w)));
+        parts.push(format!("border-width: {}", sides(&widths)));
+        parts.push(format!(
+            "border-color: {}",
+            sides(&s.border_color.map(|c| c.to_string()))
+        ));
+    }
+    for (name, value, initial) in [
+        ("width", s.width, initial.width),
+        ("height", s.height, initial.height),
+        ("max-width", s.max_width, initial.max_width),
+    ] {
+        if value != initial {
+            parts.push(format!("{name}: {value}"));
+        }
+    }
+    parts.join("; ")
+}
+
+/// Shows 4 side values in the short CSS form: "8px" if all are the same.
+///
+/// Otherwise shows all 4 values in `SIDES` order: "1px 2px 3px 4px".
+fn sides(values: &[String; 4]) -> String {
+    if values.iter().all(|v| *v == values[0]) {
+        values[0].clone()
+    } else {
+        debug_assert_eq!(SIDES.len(), values.len());
+        values.join(" ")
+    }
+}
+
+/// Rounds `x` to 2 decimal places, so the dump shows "21.44px" and not "21.440001px".
+fn round2(x: f32) -> f32 {
+    (x * 100.0).round() / 100.0
+}
+
+/// Shows a length in CSS syntax: "auto", "8px", or "50%".
+impl std::fmt::Display for Length {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Length::Auto => write!(f, "auto"),
+            Length::Px(px) => write!(f, "{}px", round2(*px)),
+            Length::Percent(p) => write!(f, "{p}%"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -351,50 +439,120 @@ mod tests {
         node.children.iter().find_map(|c| by_id(c, id))
     }
 
+    /// The color red, opaque, for comparisons.
+    fn red() -> css::Color {
+        css::Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 255,
+        }
+    }
+
     // A more specific selector wins even when a less specific rule comes later.
     #[test]
     fn specificity_beats_source_order() {
         with_tree(
             "<p id=x class=c>t",
-            "p.c { display: block } p { display: inline }",
-            |t| assert_eq!(by_id(t, "x").unwrap().display, Display::Block),
+            "p.c { color: red } p { color: blue }",
+            |t| assert_eq!(by_id(t, "x").unwrap().color, red()),
         );
     }
 
     // For equal specificity, the later rule wins.
     #[test]
     fn later_rule_wins_on_equal_specificity() {
-        with_tree(
-            "<p id=x>t",
-            "p { display: block } p { display: inline }",
-            |t| assert_eq!(by_id(t, "x").unwrap().display, Display::Inline),
-        );
+        with_tree("<p id=x>t", "p { color: blue } p { color: red }", |t| {
+            assert_eq!(by_id(t, "x").unwrap().color, red())
+        });
     }
 
     // Inline style wins over normal rules, and `!important` wins over inline style.
     #[test]
     fn important_and_inline_style() {
         // Inline style wins over an id selector.
-        with_tree(
-            "<p id=x style='display: block'>t",
-            "#x { display: inline }",
-            |t| assert_eq!(by_id(t, "x").unwrap().display, Display::Block),
-        );
+        with_tree("<p id=x style='color: red'>t", "#x { color: blue }", |t| {
+            assert_eq!(by_id(t, "x").unwrap().color, red())
+        });
         // An important author declaration wins over inline style.
         with_tree(
-            "<p id=x style='display: inline'>t",
-            "p { display: block !important }",
-            |t| assert_eq!(by_id(t, "x").unwrap().display, Display::Block),
+            "<p id=x style='color: blue'>t",
+            "p { color: red !important }",
+            |t| assert_eq!(by_id(t, "x").unwrap().color, red()),
         );
     }
 
     // The author origin wins over the user-agent origin, so a page can change defaults.
     #[test]
     fn author_beats_user_agent() {
-        // ua.css gives `<div>` the value `display: block`. The page gives `inline`.
-        with_tree("<div id=x>t", "div { display: inline }", |t| {
-            assert_eq!(by_id(t, "x").unwrap().display, Display::Inline)
+        // ua.css gives h1 `font-size: 2em`. The page gives 10px.
+        with_tree("<h1 id=x>t", "h1 { font-size: 10px }", |t| {
+            assert_eq!(by_id(t, "x").unwrap().font_size, 10.0)
         });
+    }
+
+    // Inherited properties pass to children, other properties do not, and `em` uses the
+    // correct font size.
+    #[test]
+    fn inheritance_and_em() {
+        with_tree(
+            "<div id=d><h1 id=h><span id=s>t</span></h1></div>",
+            "div { color: red; margin: 5px }",
+            |t| {
+                let h = by_id(t, "h").unwrap();
+                let s = by_id(t, "s").unwrap();
+                assert_eq!(s.color, red()); // color is inherited from <div>.
+                assert_eq!(s.margin[0], Length::Px(0.0)); // margin is not inherited.
+                assert_eq!(h.font_size, 32.0); // 2em of 16px.
+                assert!(s.bold); // font-weight is inherited from <h1>.
+                assert_eq!(h.margin[0], Length::Px(32.0 * 0.67)); // em uses the element's own font size.
+            },
+        );
+    }
+
+    // `inherit` gives the parent value, not the user-agent value (blue for links).
+    #[test]
+    fn inherit_keyword_keeps_parent_value() {
+        with_tree(
+            "<p id=p><a id=a href=x>t</a></p>",
+            "p { color: red } a { color: inherit }",
+            |t| assert_eq!(by_id(t, "a").unwrap().color, red()),
+        );
+    }
+
+    // `margin`, `padding`, and `border` expand to the correct sides, and a later longhand
+    // overwrites one side.
+    #[test]
+    fn shorthands() {
+        with_tree(
+            "<div id=x>t</div>",
+            "div { margin: 1px 2px 3px; padding: 4% 0; border: 2px solid red; border-left: none }",
+            |t| {
+                let x = by_id(t, "x").unwrap();
+                assert_eq!(
+                    x.margin,
+                    [
+                        Length::Px(1.0),
+                        Length::Px(2.0),
+                        Length::Px(3.0),
+                        Length::Px(2.0)
+                    ]
+                );
+                assert_eq!(x.padding[0], Length::Percent(4.0));
+                assert_eq!(x.border_width, [2.0, 2.0, 2.0, 0.0]);
+                assert_eq!(x.border_color[0], red());
+            },
+        );
+    }
+
+    // A border without a color uses `currentcolor`: the text color.
+    #[test]
+    fn border_color_defaults_to_text_color() {
+        with_tree(
+            "<div id=x>t</div>",
+            "div { color: red; border: 1px solid }",
+            |t| assert_eq!(by_id(t, "x").unwrap().border_color[2], red()),
+        );
     }
 
     // `display: none` and the `hidden` attribute remove the element from the style tree.
@@ -424,5 +582,49 @@ mod tests {
                 "Head\nOne two three\nfour\na\nb\nx\ny\nkeep\nlines"
             )
         });
+    }
+
+    // A negative size is dropped, so the earlier value stays.
+    #[test]
+    fn negative_sizes_are_not_valid() {
+        with_tree(
+            "<div id=a style='width:-50px; padding-right:-4px; border: -2px solid'>x</div>",
+            "div { width: 10px; padding: 1px; border: 1px solid }",
+            |t| {
+                let a = by_id(t, "a").unwrap();
+                assert_eq!(a.width, Length::Px(10.0));
+                assert_eq!(a.padding[1], Length::Px(1.0));
+                assert_eq!(a.border_width[0], 1.0);
+            },
+        );
+    }
+
+    // `background` without a color resets the color to transparent.
+    #[test]
+    fn background_shorthand_without_color_is_transparent() {
+        with_tree(
+            "<div id=a class=x>x</div>",
+            "div { background: red } div.x { background: none }",
+            |t| {
+                assert_eq!(
+                    by_id(t, "a").unwrap().background_color,
+                    computed::TRANSPARENT
+                )
+            },
+        );
+    }
+
+    // A value of the wrong type is dropped, so the earlier valid value stays.
+    #[test]
+    fn value_of_the_wrong_type_is_not_valid() {
+        with_tree(
+            "<p id=a>x</p>",
+            "p { width: 10px; color: red } #a { width: red; color: 10px }",
+            |t| {
+                let a = by_id(t, "a").unwrap();
+                assert_eq!(a.width, Length::Px(10.0));
+                assert_eq!(a.color, red());
+            },
+        );
     }
 }

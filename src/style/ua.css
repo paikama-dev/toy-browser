@@ -6,13 +6,10 @@
  * "author" stylesheet) wins over these rules. The values come from the HTML
  * specification, section 15 "Rendering".
  *
- * In this step, the browser computes only the display property, so this file has only
- * display rules.
- *
  * Why a stylesheet and not code: CSS gives every element the same initial values (for
- * example "display: inline"). So without these rules, all elements would show as one run
- * of text. A stylesheet keeps the defaults in one place. The cascade then treats them the
- * same as page rules, at the lowest origin, so any page rule can change them.
+ * example "display: inline" and no margin). So without these rules, all elements would show
+ * as one run of text. A stylesheet keeps the defaults in one place. The cascade then treats
+ * them the same as page rules, at the lowest origin, so any page rule can change them.
  */
 
 /* Elements that start on a new line and use the full width of their container. */
@@ -26,3 +23,38 @@ figcaption, hr, table, tr, address, fieldset, details, summary, center, legend {
 head, script, style, title, meta, link, base, template {
   display: none;
 }
+
+/* The space around the page content. Many pages set "body { margin: 0 }" to remove it. */
+body { margin: 8px; }
+
+/*
+ * Heading sizes. "em" is relative to the font size of the parent for font-size. For margin,
+ * "em" is relative to the font size of the heading itself, so the space grows with the text.
+ */
+h1 { font-size: 2em; margin: 0.67em 0; font-weight: bold; }
+h2 { font-size: 1.5em; margin: 0.83em 0; font-weight: bold; }
+h3 { font-size: 1.17em; margin: 1em 0; font-weight: bold; }
+h4 { margin: 1.33em 0; font-weight: bold; }
+h5 { font-size: 0.83em; margin: 1.67em 0; font-weight: bold; }
+h6 { font-size: 0.67em; margin: 2.33em 0; font-weight: bold; }
+
+/* Space between paragraphs and lists, and the indent of lists and quotations. */
+p, dl, ul, ol, pre { margin: 1em 0; }
+blockquote, figure { margin: 1em 40px; }
+ul, ol { padding-left: 40px; }
+dd { margin-left: 40px; }
+
+/* Text styles. "smaller" and "larger" change the parent font size by a factor of 1.2. */
+b, strong, th { font-weight: bold; }
+i, em, cite, var, dfn, address { font-style: italic; }
+small { font-size: smaller; }
+big { font-size: larger; }
+
+/* Links are blue and underlined, so the reader can see that a click does something. */
+a { color: #0000ee; text-decoration: underline; }
+u, ins { text-decoration: underline; }
+
+/* <pre> keeps the spaces and line breaks of its text. <hr> draws a horizontal line. */
+pre { white-space: pre; }
+center { text-align: center; }
+hr { border: 1px solid gray; margin: 0.5em 0; }

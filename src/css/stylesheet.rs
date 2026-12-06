@@ -148,10 +148,6 @@ pub enum Value {
 /// Absolute units (`px`, `pt`) have a fixed size. Relative units (`em`, `rem`) depend on a font size, so
 /// the style stage converts them to pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-/// A length unit.
-///
-/// Absolute units (`px`, `pt`) have a fixed size. Relative units (`em`, `rem`) depend on a font size, so
-/// the parser keeps the unit and does not convert the value to pixels.
 pub enum Unit {
     /// A CSS pixel: 1/96 of an inch. On a high-density screen, one CSS pixel covers more than one device pixel.
     Px,

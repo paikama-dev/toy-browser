@@ -27,4 +27,6 @@ mod stylesheet;
 
 // The public items of the CSS stage. The style stage uses them to match rules and read values.
 pub use parser::{parse, parse_declarations};
-pub use stylesheet::{Combinator, Compound, Declaration, Selector, Specificity, Stylesheet, Value};
+pub use stylesheet::{
+    Color, Combinator, Compound, Declaration, Selector, Specificity, Stylesheet, Unit, Value,
+};

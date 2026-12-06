@@ -492,10 +492,12 @@ fn parse_declaration(text: &str) -> Option<Declaration> {
     })
 }
 
+// ---------- Values ----------
+
 /// Parses a value, for example `0 8px`, `#333`, `"Helvetica Neue", Arial`, or `rgb(0 0 0 / 50%)`.
 ///
 /// Whitespace separates the parts of a value. Commas and slashes are parts too, as `Value::Other`. The
-/// parser does not check that the values fit the property.
+/// parser does not check that the values fit the property. The style stage does that.
 fn parse_values(text: &str) -> Vec<Value> {
     let mut cursor = Cursor::new(text);
     let mut values = Vec::new();
