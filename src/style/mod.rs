@@ -10,25 +10,56 @@
 //!
 //! For each element:
 //! 1. Matching. Find the rules with a selector that matches the element.
-//! 2. Cascade. When two declarations set the same property, one of them wins. In this step,
-//!    the browser applies the declarations in source order, so the later one wins. The
-//!    user-agent stylesheet comes first, so a page rule wins over a browser default.
+//! 2. Cascade. Sort their declarations. When two declarations set the same
+//!    property, the one that sorts later wins. The sort key is, in order:
+//!    - `!important`: an important declaration wins over a normal one.
+//!    - origin: page CSS (author) wins over browser defaults (user agent), and
+//!      the `style` attribute wins over both.
+//!    - specificity: `#id` wins over `.class`, which wins over `tag`.
+//!    - source order: a later declaration wins.
 //! 3. Computing. Turn the winning values into computed values (see `computed.rs`). In this
 //!    step, the only property is `display`.
 //!
+//! An "origin" is the source of a stylesheet. The user agent (the browser) has a default
+//! stylesheet, `ua.css`. The author (the page) has `<style>` elements and `style` attributes.
+//! The author origin wins, so a page can change every browser default.
+//!
+//! "Specificity" measures how exact a selector is. It is three numbers: the count of ids, the
+//! count of classes, and the count of tags. `p.intro` is (0,1,1) and `#main` is (1,0,0).
+//! The numbers compare from left to right, so one id wins over any count of classes.
+//!
+//! The `hidden` attribute. An element with `hidden` gets `display: none` at the user-agent
+//! origin, so a page rule can show the element again.
+//!
 //! Elements with `display: none` are not in the style tree. They take no space and show nothing.
 //!
-//! A real browser sorts the declarations by importance, origin, and specificity before it uses
-//! the source order. It also shares computed styles between elements and styles again only the
-//! elements that a change affects. This toy styles the full page one time, when it loads.
+//! A real browser does the same steps, but it shares computed styles between elements and
+//! styles again only the elements that a change affects. It also supports more origins (user
+//! stylesheets, animations), cascade layers, and custom properties (`--x`). This toy styles
+//! the full page one time, when it loads.
 
 mod computed;
 mod selector;
 
-use crate::css::{self, Stylesheet};
+use std::sync::LazyLock;
+
+use crate::css::{self, Declaration, Selector, Specificity, Stylesheet, Value};
 use crate::html::{Element, Node, NodeKind, collapse_whitespace, is_html_whitespace};
 pub use computed::{ComputedStyle, Display};
 use computed::{Specified, compute};
+
+/// Where a stylesheet comes from. A later origin wins.
+///
+/// The derived `Ord` uses the order of the variants, so `UserAgent < Author < Inline`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    /// The browser defaults (`ua.css`).
+    UserAgent,
+    /// The page: `<style>` elements.
+    Author,
+    /// The `style` attribute of an element.
+    Inline,
+}
 
 /// Parses the built-in default stylesheet.
 ///
@@ -51,11 +82,10 @@ pub struct StyledNode<'a> {
     pub children: Vec<StyledNode<'a>>,
 }
 
-/// Makes the style tree for `document`.
+/// Makes the style tree for `document`. `sheets` lists each stylesheet with its origin.
 ///
-/// `sheets` lists the stylesheets in source order: the user-agent stylesheet first, then the
-/// page CSS. A declaration in a later stylesheet wins.
-pub fn style_tree<'a>(document: &'a Node, sheets: &[&Stylesheet]) -> StyledNode<'a> {
+/// The order of `sheets` is the source order: for equal specificity, a later stylesheet wins.
+pub fn style_tree<'a>(document: &'a Node, sheets: &[(Origin, &Stylesheet)]) -> StyledNode<'a> {
     // The document itself is not an element. It acts as a block with initial values.
     let root_style = ComputedStyle {
         display: Display::Block,
@@ -82,7 +112,7 @@ pub fn style_tree<'a>(document: &'a Node, sheets: &[&Stylesheet]) -> StyledNode<
 fn build<'a>(
     node: &'a Node,
     ancestors: &mut Vec<&'a Element>,
-    sheets: &[&Stylesheet],
+    sheets: &[(Origin, &Stylesheet)],
 ) -> Option<StyledNode<'a>> {
     let element = match &node.kind {
         // Text has no style of its own. In this step it gets the initial values: `display: inline`.
@@ -122,26 +152,82 @@ fn build<'a>(
     })
 }
 
-/// Finds the declarations that apply to `element` and returns the winning value of each
-/// property. The declarations apply in source order, so a later one overwrites an earlier one.
-fn cascade(element: &Element, ancestors: &[&Element], sheets: &[&Stylesheet]) -> Specified {
-    let mut specified = Specified::new();
-    // Read the stylesheets and their rules in source order.
-    for sheet in sheets {
-        for rule in &sheet.rules {
-            // A rule applies when one of its selectors matches the element.
-            if !rule
+/// The sort key of a matched declaration: important, origin, specificity, then source
+/// order (stylesheet, rule, declaration). The declaration with the highest key wins.
+///
+/// Rust compares tuples from the first field to the last, which gives the cascade order.
+///
+/// The specification also reverses the origin order for `!important`, so that an
+/// important user-agent rule wins over an important author rule. We do not do that.
+type CascadeKey = (bool, Origin, Specificity, usize, usize, usize);
+
+/// The `hidden` attribute acts like the user-agent rule `[hidden] { display: none }`.
+///
+/// Our CSS parser has no attribute selectors, so this declaration takes the place of the rule.
+static HIDDEN: LazyLock<Declaration> = LazyLock::new(|| Declaration {
+    name: "display".to_string(),
+    values: vec![Value::Keyword("none".to_string())],
+    important: false,
+});
+
+/// Finds the declarations that apply to `element`, sorts them, and returns the winning
+/// value of each property.
+///
+/// `ancestors` lists the ancestor elements from the root to the parent. `sheets` lists the
+/// stylesheets in source order.
+fn cascade(
+    element: &Element,
+    ancestors: &[&Element],
+    sheets: &[(Origin, &Stylesheet)],
+) -> Specified {
+    // The `style` attribute holds declarations without a selector: `style="color: red"`.
+    let inline = element
+        .attr("style")
+        .map(css::parse_declarations)
+        .unwrap_or_default();
+    let mut matched: Vec<(CascadeKey, &Declaration)> = Vec::new();
+
+    if element.attr("hidden").is_some() {
+        // Specificity (0,1,0): an attribute selector counts like a class.
+        matched.push(((false, Origin::UserAgent, (0, 1, 0), 0, 0, 0), &HIDDEN));
+    }
+
+    for (sheet_index, (origin, sheet)) in sheets.iter().enumerate() {
+        for (rule_index, rule) in sheet.rules.iter().enumerate() {
+            // If more than one selector of the rule matches, the most specific one counts.
+            let best = rule
                 .selectors
                 .iter()
-                .any(|s| selector::matches(s, element, ancestors))
-            {
-                continue;
-            }
-            for decl in &rule.declarations {
-                // A later declaration of the same property replaces the earlier value.
-                specified.insert(decl.name.clone(), decl.values.clone());
+                .filter(|s| selector::matches(s, element, ancestors))
+                .map(Selector::specificity)
+                .max();
+            // No selector matched: the rule does not apply to this element.
+            let Some(specificity) = best else { continue };
+            for (i, decl) in rule.declarations.iter().enumerate() {
+                let key = (
+                    decl.important,
+                    *origin,
+                    specificity,
+                    sheet_index,
+                    rule_index,
+                    i,
+                );
+                matched.push((key, decl));
             }
         }
+    }
+
+    // Inline style has its own origin, above the author origin, so it wins over every
+    // normal page rule. An important page rule still wins, because `important` sorts first.
+    for (i, decl) in inline.iter().enumerate() {
+        matched.push(((decl.important, Origin::Inline, (0, 0, 0), 0, 0, i), decl));
+    }
+
+    // Apply the declarations from the lowest key to the highest. A later one overwrites an earlier one.
+    matched.sort_by_key(|(key, _)| *key);
+    let mut specified = Specified::new();
+    for (_, decl) in matched {
+        specified.insert(decl.name.clone(), decl.values.clone());
     }
     specified
 }
@@ -248,7 +334,10 @@ mod tests {
         let document = crate::html::parse(html);
         let ua = user_agent_stylesheet();
         let author = css::parse(author_css);
-        let tree = style_tree(&document, &[&ua, &author]);
+        let tree = style_tree(
+            &document,
+            &[(Origin::UserAgent, &ua), (Origin::Author, &author)],
+        );
         check(&tree);
     }
 
@@ -262,9 +351,19 @@ mod tests {
         node.children.iter().find_map(|c| by_id(c, id))
     }
 
-    // For two rules with the same selector, the later rule wins.
+    // A more specific selector wins even when a less specific rule comes later.
     #[test]
-    fn later_rule_wins() {
+    fn specificity_beats_source_order() {
+        with_tree(
+            "<p id=x class=c>t",
+            "p.c { display: block } p { display: inline }",
+            |t| assert_eq!(by_id(t, "x").unwrap().display, Display::Block),
+        );
+    }
+
+    // For equal specificity, the later rule wins.
+    #[test]
+    fn later_rule_wins_on_equal_specificity() {
         with_tree(
             "<p id=x>t",
             "p { display: block } p { display: inline }",
@@ -272,23 +371,42 @@ mod tests {
         );
     }
 
-    // The page rules come after the user-agent rules, so a page rule wins over a browser default.
+    // Inline style wins over normal rules, and `!important` wins over inline style.
     #[test]
-    fn author_rules_come_after_user_agent_rules() {
+    fn important_and_inline_style() {
+        // Inline style wins over an id selector.
+        with_tree(
+            "<p id=x style='display: block'>t",
+            "#x { display: inline }",
+            |t| assert_eq!(by_id(t, "x").unwrap().display, Display::Block),
+        );
+        // An important author declaration wins over inline style.
+        with_tree(
+            "<p id=x style='display: inline'>t",
+            "p { display: block !important }",
+            |t| assert_eq!(by_id(t, "x").unwrap().display, Display::Block),
+        );
+    }
+
+    // The author origin wins over the user-agent origin, so a page can change defaults.
+    #[test]
+    fn author_beats_user_agent() {
+        // ua.css gives `<div>` the value `display: block`. The page gives `inline`.
         with_tree("<div id=x>t", "div { display: inline }", |t| {
             assert_eq!(by_id(t, "x").unwrap().display, Display::Inline)
         });
     }
 
-    // `display: none` removes the element from the style tree.
+    // `display: none` and the `hidden` attribute remove the element from the style tree.
     #[test]
-    fn display_none_removes_nodes() {
+    fn display_none_and_hidden_remove_nodes() {
         with_tree(
-            "<p id=a>a</p><p id=b class=gone>b</p>",
+            "<p id=a>a</p><p id=b class=gone>b</p><p id=c hidden>c</p>",
             ".gone { display: none }",
             |t| {
                 assert!(by_id(t, "a").is_some());
                 assert!(by_id(t, "b").is_none());
+                assert!(by_id(t, "c").is_none());
             },
         );
     }

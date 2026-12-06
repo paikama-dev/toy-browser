@@ -441,7 +441,7 @@ fn is_ident_char(c: char) -> bool {
 ///
 /// Returns the valid declarations in source order. A declaration that is not valid is dropped, and
 /// the parser continues after the next `;`.
-fn parse_declarations(block: &str) -> Vec<Declaration> {
+pub fn parse_declarations(block: &str) -> Vec<Declaration> {
     let mut cursor = Cursor::new(block);
     let mut declarations = Vec::new();
     loop {

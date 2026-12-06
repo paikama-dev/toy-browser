@@ -8,8 +8,8 @@
 //! margins, and more. HTML gives the structure of the page. CSS gives the presentation.
 //!
 //! A page gets CSS from three places: `<style>` elements, `<link rel=stylesheet>` files, and the `style`
-//! attribute of one element. This browser reads only the `<style>` elements. They contain full rules,
-//! and `parse` reads them.
+//! attribute of one element. This browser reads the `<style>` elements with `parse`, because they contain
+//! full rules. A `style` attribute contains only declarations, so it uses `parse_declarations`.
 //!
 //! The parser (`parser.rs`) reads the text. The data model (`stylesheet.rs`) holds the result. This stage
 //! does not know about the DOM tree.
@@ -26,5 +26,5 @@ mod parser;
 mod stylesheet;
 
 // The public items of the CSS stage. The style stage uses them to match rules and read values.
-pub use parser::parse;
-pub use stylesheet::{Combinator, Compound, Selector, Stylesheet, Value};
+pub use parser::{parse, parse_declarations};
+pub use stylesheet::{Combinator, Compound, Declaration, Selector, Specificity, Stylesheet, Value};

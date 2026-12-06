@@ -14,6 +14,7 @@ The terms that the code comments and the chapters use.
 - **Baseline**: the line that the letters of a text line sit on.
 - **Block element**: an element that starts on a new line, for example `<p>`, `<div>`, or `<li>`.
 - **Body**: the bytes after the empty line of a response, for example the HTML text of a page.
+- **Cascade order**: the sort order of declarations: importance, origin, specificity, then source order.
 - **Cascade**: the rules that choose one winning declaration when several declarations set the same property.
 - **Certificate**: a signed document that connects a host name to a public key.
 - **Certificate authority (CA)**: an organization that signs certificates. The operating system keeps a list of trusted CAs.
@@ -42,6 +43,7 @@ The terms that the code comments and the chapters use.
 - **Frame**: one full picture of the window contents.
 - **Glyph**: the picture of one character in a font.
 - **Header**: one `Name: value` line in a request or a response. Header names are not case-sensitive.
+- **hidden attribute**: an HTML attribute that hides an element. It acts like a user-agent rule `display: none`.
 - **Host header**: the request header that names the host (and a port that is not the default). One server can serve many sites.
 - **Host**: the name or the IP address of the server, for example `example.com`.
 - **HTML comment**: text between `<!--` and `-->`. The browser does not show it.
@@ -52,6 +54,7 @@ The terms that the code comments and the chapters use.
 - **`!important`**: a mark at the end of a declaration. It makes the declaration win over normal declarations.
 - **Initial value**: the value of a property when no rule sets it, for example `inline` for `display`.
 - **Inline element**: an element that flows in a line with text, for example `<span>`, `<a>`, or `<b>`.
+- **Inline style**: declarations in the `style` attribute of one element, for example `<p style="color: red">`.
 - **Insertion mode**: the state of the tree builder. It tells where in the page the builder is, for example "in head".
 - **IPv6 address**: a 128-bit IP address written with ':' characters, for example `::1`. A URL puts it in square brackets.
 - **Line height**: the distance from one baseline to the next.
@@ -60,6 +63,7 @@ The terms that the code comments and the chapters use.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
 - **Lossless compression**: compression that keeps all the data, so the decoded data is the same as the input.
 - **Node**: one item in the DOM tree: the document, an element, a run of text, or a comment.
+- **Origin**: the source of a stylesheet: the user agent (the browser), the author (the page), or the `style` attribute.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
 - **Percent-encoding**: writing a byte as '%' and two hex digits, for example `%20` for a space.
 - **Physical pixel**: one dot of the display.
@@ -81,6 +85,7 @@ The terms that the code comments and the chapters use.
 - **Screenshot**: an image file of one frame. This browser draws it without a window.
 - **Selector matching**: the test that tells if a selector applies to an element.
 - **Selector**: the part of a rule before `{`. It tells which elements the rule applies to, for example `nav a`.
+- **Source order**: the position of a declaration in the CSS. For equal keys, the later declaration wins.
 - **Specificity**: three numbers (ids, classes, tags) that measure how exact a selector is. `#main` is (1,0,0).
 - **Specified value**: the value of a property after the cascade, before the browser computes it.
 - **Stack of open elements**: the elements that the tree builder opened and did not close.

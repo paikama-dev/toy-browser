@@ -16,7 +16,8 @@
 //! ```
 //!
 //! Done: fetch (http, https, file), HTML parse to a DOM tree, CSS parse of `<style>` blocks,
-//! screenshots to PNG files, style (selector matching, display). The window shows the visible text.
+//! screenshots to PNG files, style (selector matching, cascade order, display). The window shows
+//! the visible text.
 //!
 //! A real browser has the same stages. It also runs JavaScript, which can change the DOM
 //! at any time, so it runs style, layout, and paint again after each change. It uses
@@ -123,9 +124,15 @@ fn run() -> Result<(), String> {
     // The user agent stylesheet holds the default styles of the browser, for example
     // `display: block` for `<div>` and `display: none` for `<head>`.
     let user_agent = style::user_agent_stylesheet();
-    // Match, cascade, and compute the style of each node. The page CSS comes after the
-    // user-agent CSS, so a page rule wins.
-    let styled = style::style_tree(&document, &[&user_agent, &stylesheet]);
+    // Match, cascade, and compute the style of each node. Each stylesheet has an origin. The
+    // cascade sorts by origin before source order, so a page rule wins over a browser default.
+    let styled = style::style_tree(
+        &document,
+        &[
+            (style::Origin::UserAgent, &user_agent),
+            (style::Origin::Author, &stylesheet),
+        ],
+    );
     // The window and the screenshot show the text of the style tree.
     let visible_text = styled.visible_text();
 

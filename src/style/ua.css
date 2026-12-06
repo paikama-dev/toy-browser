@@ -11,8 +11,8 @@
  *
  * Why a stylesheet and not code: CSS gives every element the same initial values (for
  * example "display: inline"). So without these rules, all elements would show as one run
- * of text. A stylesheet keeps the defaults in one place. The browser puts these rules before
- * the page rules, so a page rule can change them.
+ * of text. A stylesheet keeps the defaults in one place. The cascade then treats them the
+ * same as page rules, at the lowest origin, so any page rule can change them.
  */
 
 /* Elements that start on a new line and use the full width of their container. */

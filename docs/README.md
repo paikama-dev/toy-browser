@@ -255,3 +255,23 @@ The result is the style tree: each node with its computed style. Elements with `
 `src/style/mod.rs` (`style_tree`, `build`, and `cascade`), `src/style/computed.rs` (`compute`), in this order.
 
 **Try:** `cargo run -- --dump-style https://example.com`
+
+### 12. Sort declarations in cascade order
+
+In the last step, the later declaration always won. Real CSS uses a better order, the cascade.
+The browser collects all the declarations that apply to an element, and sorts them.
+The declaration that sorts last wins. The sort key has four parts, in this order.
+First, an `!important` declaration wins over a normal declaration.
+Second, the origin: page CSS (the author) wins over the browser defaults (the user agent).
+The `style` attribute of an element is a third origin, and it wins over both.
+Third, specificity: the selector with more ids wins, then the selector with more classes, then more tags.
+So `#main` wins over `.intro`, and `.intro` wins over `p`, in any source order.
+Last, the source order: for equal keys, the later declaration wins.
+The key is a Rust tuple, `CascadeKey`. Rust compares tuples field by field, so one sort gives the cascade order.
+The `hidden` attribute now hides an element, with the same effect as a user-agent rule `display: none`.
+The only computed property is still `display`.
+
+**Read:** `src/style/mod.rs` (`Origin`, `CascadeKey`, and `cascade`), `src/css/stylesheet.rs` (`specificity`),
+`src/main.rs` (the origin of each stylesheet), in this order.
+
+**Try:** `printf '<style>#a { display: inline } p { display: block }</style><p id=a>One</p><p>Two</p>' > /tmp/cascade.html`, then `cargo run -- --dump-style file:///tmp/cascade.html`
