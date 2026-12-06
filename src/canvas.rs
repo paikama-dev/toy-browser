@@ -1,0 +1,244 @@
+//! Drawing into pixels.
+//!
+//! The window shows a grid of pixels. Each pixel is one `u32` in the format
+//! `0x00RRGGBB`. This module draws text into that grid. The app draws each frame
+//! into a `Canvas` and then copies the pixels to the window.
+//!
+//! ```text
+//! draw_text   (positions in device pixels, as f32)
+//!    -> Canvas.pixels   (width * height colors, row by row)
+//! ```
+//!
+//! Pixel grid. The pixels are in one `Vec`, row by row from the top-left corner. The
+//! pixel at column `x` and row `y` is at index `y * width + x`. The y axis goes down:
+//! row 0 is the top of the window.
+//!
+//! Text drawing has two steps:
+//! 1. The rasterizer (`fontdue`) turns one character into a small bitmap of
+//!    coverage values (0 = empty, 255 = full ink). This bitmap is a "glyph".
+//! 2. We blend the glyph into the pixel grid, with the coverage as alpha.
+//!
+//! A font file stores each glyph as outlines: curves that describe its shape.
+//! "Rasterize" means to change the outlines into pixels. A pixel on the edge of a curve
+//! is partly inside the shape. Its coverage tells how much, so edges look smooth
+//! ("anti-aliased").
+//!
+//! Font metrics. A line of text sits on a baseline. The ascent is the distance from the
+//! top of the line to the baseline. The line height is the distance from one baseline
+//! to the next. Each glyph has an advance width: the distance to the start of the next glyph.
+//!
+//! ```text
+//!  ─┬─ ──────────────  top of the line box
+//!   │ ascent
+//!  ─┴─ ──── Hxg ─────  baseline: the tail of "g" goes below it
+//!   │ line height
+//!  ─┴─ ──── Hxg ─────  next baseline
+//! ```
+//!
+//! Alpha blending. Alpha is the opacity of a color: 0 is fully transparent, 255 is fully
+//! opaque. To draw a color with alpha `a` over a pixel, mix the two colors for each
+//! channel: `new = (fg * a + bg * (255 - a)) / 255`.
+//!
+//! Real browsers draw with the GPU, use subpixel positions for glyphs, and use font
+//! shaping (HarfBuzz) for ligatures, kerning, and scripts such as Arabic. This toy
+//! draws one character at a time on the CPU.
+
+use std::collections::HashMap;
+
+use fontdue::{Font as FontData, FontSettings, Metrics};
+
+/// A color in the format `0x00RRGGBB`.
+/// For example `0x00FF_0000` is red and `0x0000_80FF` is a light blue.
+pub type Color = u32;
+
+/// The color white: red, green, and blue at their maximum.
+pub const WHITE: Color = 0x00FF_FFFF;
+/// The color black: red, green, and blue at 0.
+pub const BLACK: Color = 0x0000_0000;
+
+/// A font file plus a cache of glyphs that we rasterized before.
+///
+/// Rasterization is slow compared to a copy, and a page uses the same letters many times.
+/// So each (character, size) pair is rasterized one time.
+pub struct Font {
+    /// The parsed font file, from `fontdue`.
+    data: FontData,
+    /// Key: character and pixel size (as bits, because `f32` has no `Hash`).
+    /// Value: the glyph metrics and the coverage bitmap.
+    cache: HashMap<(char, u32), (Metrics, Vec<u8>)>,
+}
+
+impl Font {
+    /// Loads a TrueType font file from disk.
+    /// Returns `Err` if the file cannot be read or is not a valid font.
+    pub fn load(path: &str) -> Result<Font, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("cannot read font {path}: {e}"))?;
+        let data = FontData::from_bytes(bytes, FontSettings::default())
+            .map_err(|e| format!("cannot parse font {path}: {e}"))?;
+        Ok(Font {
+            data,
+            cache: HashMap::new(),
+        })
+    }
+
+    /// Returns the metrics and the coverage bitmap of `c` at `size` pixels.
+    /// Rasterizes the glyph on the first call and uses the cache after that.
+    ///
+    /// The metrics give the bitmap size (`width`, `height`), its offset from the pen
+    /// position (`xmin`, `ymin`), and the `advance_width`.
+    fn glyph(&mut self, c: char, size: f32) -> &(Metrics, Vec<u8>) {
+        // Borrow `data` apart from `cache`, so the closure can read the font while the
+        // entry holds a mutable borrow of the cache.
+        let data = &self.data;
+        self.cache
+            .entry((c, size.to_bits()))
+            .or_insert_with(|| data.rasterize(c, size))
+    }
+
+    /// Returns the width of `text` in pixels at `size`.
+    ///
+    /// The width is the sum of the advance widths of the characters. `wrap` in `app.rs`
+    /// uses this to break lines. It does not use kerning (pair adjustments such as "AV").
+    pub fn measure(&mut self, text: &str, size: f32) -> f32 {
+        text.chars()
+            .map(|c| self.glyph(c, size).0.advance_width)
+            .sum()
+    }
+
+    /// Returns the distance from the top of a line to its baseline.
+    ///
+    /// The font file gives this value for a size of one em. `fontdue` scales it to
+    /// `size`. If the font has no line metrics, 80% of the size is a usual value.
+    pub fn ascent(&self, size: f32) -> f32 {
+        self.data
+            .horizontal_line_metrics(size)
+            .map_or(size * 0.8, |m| m.ascent)
+    }
+
+    /// Returns the distance from one baseline to the next.
+    ///
+    /// This is ascent plus descent plus line gap, from the font file. For Arial it is about
+    /// 1.15 times the font size. Without line metrics, 1.2 times the size is used.
+    pub fn line_height(&self, size: f32) -> f32 {
+        self.data
+            .horizontal_line_metrics(size)
+            .map_or(size * 1.2, |m| m.new_line_size)
+    }
+}
+
+/// A grid of pixels that we draw into.
+///
+/// The app renders each frame into a `Canvas`. Then the window copies its pixels.
+pub struct Canvas {
+    /// Number of pixels in one row.
+    pub width: usize,
+    /// Number of rows.
+    pub height: usize,
+    /// `width * height` colors, row by row from the top-left corner.
+    pub pixels: Vec<Color>,
+}
+
+impl Canvas {
+    /// Makes a white canvas of `width` by `height` pixels.
+    pub fn new(width: usize, height: usize) -> Canvas {
+        Canvas {
+            width,
+            height,
+            pixels: vec![WHITE; width * height],
+        }
+    }
+
+    /// Sets all pixels to `color`. A new frame starts with this.
+    pub fn clear(&mut self, color: Color) {
+        self.pixels.fill(color);
+    }
+
+    /// Draws one line of text. `(x, y)` is the top-left corner of the line box.
+    ///
+    /// `size` is the font size in device pixels. The text does not wrap: `wrap` in
+    /// `app.rs` splits lines before the app calls this.
+    pub fn draw_text(
+        &mut self,
+        font: &mut Font,
+        x: f32,
+        y: f32,
+        text: &str,
+        size: f32,
+        color: Color,
+    ) {
+        // Glyph positions are relative to the baseline, so find the baseline first.
+        let baseline = y + font.ascent(size);
+        // The pen is the current x position. Each glyph moves it right by its advance width.
+        let mut pen_x = x;
+        for c in text.chars() {
+            let (metrics, bitmap) = font.glyph(c, size);
+            // `xmin` is the space between the pen and the left edge of the bitmap.
+            // `ymin` is the distance from the baseline to the bottom of the glyph.
+            // Pixel rows go down, so the top of the glyph is above the baseline.
+            // For a "g", `ymin` is negative: the bitmap goes below the baseline.
+            let left = (pen_x + metrics.xmin as f32).round() as i32;
+            let top = (baseline - metrics.height as f32 - metrics.ymin as f32).round() as i32;
+            // Mix the glyph into the pixels, with its coverage as the alpha of `color`.
+            self.blend_glyph(left, top, metrics.width, metrics.height, bitmap, color);
+            pen_x += metrics.advance_width;
+        }
+    }
+
+    /// Blends one glyph into the canvas. `(left, top)` is the top-left corner of the glyph
+    /// bitmap on the canvas. `w` and `h` are the bitmap size, and `cov` holds `w * h`
+    /// coverage values, row by row. Each coverage value is the alpha for one pixel.
+    /// Pixels outside the canvas are skipped.
+    fn blend_glyph(&mut self, left: i32, top: i32, w: usize, h: usize, cov: &[u8], color: Color) {
+        for gy in 0..h {
+            // Glyph positions can be negative (text above the top edge), so use `i32`.
+            let py = top + gy as i32;
+            if py < 0 || py >= self.height as i32 {
+                continue;
+            }
+            for gx in 0..w {
+                let px = left + gx as i32;
+                if px < 0 || px >= self.width as i32 {
+                    continue;
+                }
+                // The coverage at column `gx` and row `gy` of the bitmap: the same index formula as
+                // the pixel grid. A coverage of 0 means no ink, so the pixel does not change.
+                let alpha = cov[gy * w + gx];
+                if alpha == 0 {
+                    continue;
+                }
+                let i = py as usize * self.width + px as usize;
+                self.pixels[i] = blend(self.pixels[i], color, alpha);
+            }
+        }
+    }
+}
+
+/// Mixes `fg` over `bg`. `alpha` 0 gives `bg`, 255 gives `fg`.
+///
+/// For each channel: `(f * a + b * (255 - a)) / 255`. With `a` = 51 (20%), red 255 over
+/// red 0 gives `(255 * 51 + 0) / 255` = 51. This is the "over" operator, in sRGB values.
+fn blend(bg: Color, fg: Color, alpha: u8) -> Color {
+    let a = alpha as u32;
+    // Mix one 8-bit channel. `shift` selects it: 16 is red, 8 is green, 0 is blue.
+    // The largest product is 255 * 255 + 255 * 0, so `u32` cannot overflow.
+    let mix = |shift: u32| {
+        let b = (bg >> shift) & 0xFF;
+        let f = (fg >> shift) & 0xFF;
+        ((f * a + b * (255 - a)) / 255) << shift
+    };
+    // Put the three channels back together. The top byte stays 0.
+    mix(16) | mix(8) | mix(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Alpha 0 and 255 give the two input colors. Alpha 51 (20%) mixes each channel.
+    #[test]
+    fn blend_ends_and_middle() {
+        assert_eq!(blend(WHITE, BLACK, 0), WHITE);
+        assert_eq!(blend(WHITE, BLACK, 255), BLACK);
+        assert_eq!(blend(0x00FF_0000, 0x0000_00FF, 51), 0x00CC_0033);
+    }
+}

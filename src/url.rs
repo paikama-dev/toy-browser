@@ -137,7 +137,7 @@ impl Url {
 }
 
 /// Writes the URL in its text form, for example `http://localhost:8000/a?q=1`.
-/// The log lines show this form.
+/// The log lines and the window title show this form.
 impl std::fmt::Display for Url {
     /// Writes scheme, "://", host, the port if it is not the default port, and path (with
     /// query).

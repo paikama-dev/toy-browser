@@ -20,9 +20,11 @@ The diagram shows the stages that exist at this commit.
 flowchart LR
     url["URL"]
     fetch["fetch: HTTP"]
-    term["terminal"]
+    canvas["canvas: pixels"]
+    window["window"]
     url --> fetch
-    fetch -->|body| term
+    fetch -->|body text| canvas
+    canvas -->|frame| window
 ```
 
 ## Chapters
@@ -42,5 +44,26 @@ Real browsers also keep connections open, use HTTP/2 and HTTP/3, and cache respo
 
 **Read:** `src/url.rs` (how a URL string becomes a `Url`), `src/net.rs` (the request and the response
 parser), `src/main.rs` (the output), in this order.
+
+**Try:** `cargo run -- http://example.com`
+
+### 02. Open a window and draw the response text
+
+A browser shows the page in a window, so this step opens one.
+A GUI program does not run from top to bottom. It waits for events in an event loop.
+The `winit` crate owns the event loop and tells the app when the window must be drawn.
+The app draws each frame into a canvas: a grid of pixels, one `u32` for each pixel.
+The `softbuffer` crate copies the canvas into the frame buffer of the window.
+To draw text, the `fontdue` crate rasterizes each character into a glyph bitmap.
+Each value in the bitmap is a coverage from 0 to 255.
+The canvas uses the coverage as alpha, and blends the text color into the pixels.
+The app breaks long lines at spaces, so that each line fits in the window.
+On a Retina display, one logical pixel is two physical pixels.
+The app multiplies its sizes by the scale factor, so the text stays sharp.
+The window shows the raw response body. The HTML tags are still visible.
+Real browsers draw with the GPU and shape text with a library such as HarfBuzz.
+
+**Read:** `src/canvas.rs` (glyphs, font metrics, and alpha blending), `src/app.rs` (the event loop, the
+redraw, and `wrap`), `src/main.rs` (how the window starts), in this order.
 
 **Try:** `cargo run -- http://example.com`
