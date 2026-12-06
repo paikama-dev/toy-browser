@@ -398,3 +398,20 @@ Each page now keeps its URL after redirects, so the address bar shows the real a
 
 **Try:** `cargo run -- --screenshot /tmp/error.png http://no-such-host.invalid/`, then open the window with `cargo run`
 and press Cmd+L
+
+### 19. Follow links on click
+
+A link is an `<a href="...">` element. A click on its text loads the page at its `href`.
+To find the link under the mouse, the browser must connect a point on the screen to an element of the DOM.
+The style tree now gives each node the `href` of the nearest `<a>` element that contains it.
+Inline layout copies that `href` to each text fragment, and joins two words only when they have the same link.
+`LayoutBox::link_at` does the hit test. It finds the line that covers the point, then the fragment that covers it in that line.
+The mouse position is in window coordinates. The browser subtracts the chrome height and adds the scroll value, so the point is in page coordinates.
+An `href` is often relative, for example `next.html`. The browser resolves it against the URL of the page, then loads the new page.
+On each mouse move, the browser does the same hit test. Over a link, the cursor becomes a hand.
+The layout dump now shows the link of each fragment after "->".
+
+**Read:** `src/style/mod.rs` (`link` in `build`), `src/layout/mod.rs` (`link_at`), `src/browser.rs` (`click`, `hover`,
+and `link_at`), `src/app.rs` (`CursorMoved`), in this order.
+
+**Try:** `cargo run -- --dump-layout https://example.com`, then `cargo run` and click the link

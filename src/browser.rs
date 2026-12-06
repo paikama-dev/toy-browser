@@ -16,8 +16,8 @@
 //! Loading a page blocks: the window does not respond until the page is ready.
 //! Real browsers load pages on other threads, and show the page while it loads.
 //!
-//! Navigation: the address bar loads a new page. Reload loads the page at the current URL
-//! again.
+//! Navigation: a link click or the address bar loads a new page. Reload loads the page at
+//! the current URL again.
 //!
 //! Scrolling: the page is taller than the window, so the window shows one part of it. That
 //! visible part is the "viewport". The scroll value is the page y that shows at the top of
@@ -37,8 +37,10 @@ use crate::url::Url;
 /// What is under the mouse pointer. The window uses it to choose the pointer shape.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hover {
-    /// Not over the address field: the arrow pointer.
+    /// No link and not the address field: the arrow pointer.
     Nothing,
+    /// A link: a hand pointer.
+    Clickable,
     /// The address bar: a text pointer.
     Text,
 }
@@ -148,7 +150,8 @@ impl Browser {
 
     /// Handles a click at `(x, y)` in window CSS pixels.
     ///
-    /// The chrome finds what is under the point. A click on the address field gives it focus.
+    /// First the chrome finds what is under the point. For a point on the page, the layout
+    /// finds the link under it.
     pub fn click(&mut self, x: f32, y: f32) {
         match chrome::hit(x, y, self.viewport.0) {
             Hit::Address => self.address.focus(),
@@ -158,19 +161,37 @@ impl Browser {
                 if self.address.focused {
                     self.cancel_address();
                 }
+                // `to_string` ends the borrow of the layout, so `navigate` can replace the page.
+                if let Some(href) = self.link_at(x, y).map(str::to_string) {
+                    // `href` can be relative ("next.html"). Resolve it against the page URL.
+                    match self.page.url.join(&href) {
+                        Ok(url) => self.navigate(&url),
+                        Err(e) => eprintln!("cannot follow link {href:?}: {e}"),
+                    }
+                }
             }
         }
     }
 
     /// Returns what is at `(x, y)` in window CSS pixels.
     ///
-    /// The window calls this on each mouse move.
+    /// The window calls this on each mouse move. The cached layout keeps it fast.
     pub fn hover(&mut self, x: f32, y: f32) -> Hover {
         match chrome::hit(x, y, self.viewport.0) {
             Hit::Address => Hover::Text,
             Hit::Bar => Hover::Nothing,
+            Hit::Page if self.link_at(x, y).is_some() => Hover::Clickable,
             Hit::Page => Hover::Nothing,
         }
+    }
+
+    /// Returns the link at `(x, y)` in window CSS pixels.
+    fn link_at(&mut self, x: f32, y: f32) -> Option<&str> {
+        // Convert window y to page y. The page starts below the chrome, and the scroll moves
+        // it up. Example: with scroll 500, window y 50 is page y 50 - 40 + 500 = 510.
+        let page_y = y - chrome::HEIGHT + self.scroll;
+        let layout = self.page.layout(&mut self.fonts, self.viewport.0);
+        layout.link_at(x, page_y)
     }
 
     /// Draws one frame: the page, then the chrome on top of it.
@@ -231,6 +252,25 @@ mod tests {
         std::fs::write(&path, html).unwrap();
         let url = Url::parse(&format!("file://{}", path.display())).unwrap();
         (Browser::new(Fonts::load().unwrap(), &url), dir)
+    }
+
+    // A click on a link loads the new page. This checks hit testing and navigation together.
+    #[test]
+    fn click_link() {
+        let (mut b, dir) = browser_for(
+            "first.html",
+            "<title>First</title><body style='margin:0'><a href='second.html'>go</a>",
+        );
+        std::fs::write(dir.join("second.html"), "<title>Second</title>").unwrap();
+        b.render(800, 600, 1.0);
+
+        // The link text is in the first line of the page, just below the chrome.
+        assert_eq!(b.hover(5.0, chrome::HEIGHT + 5.0), Hover::Clickable);
+        b.click(5.0, chrome::HEIGHT + 5.0);
+        assert_eq!(b.title(), "Second");
+        assert!(b.address.text.ends_with("second.html"));
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     // The scroll value stays between 0 and `max_scroll`, whatever the scroll amount.

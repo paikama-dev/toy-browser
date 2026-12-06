@@ -62,6 +62,9 @@
 //! Percentages: `width: 50%` is half of the container width. A percentage margin or padding
 //! is also relative to the container width, also for the top and bottom edges. `resolve` in
 //! `block.rs` turns a percentage into pixels.
+//!
+//! Hit testing: when the user clicks, the browser must find what is under the mouse
+//! pointer. `LayoutBox::link_at` walks the layout tree and returns the link at a point.
 
 mod block;
 mod inline;
@@ -179,6 +182,8 @@ pub struct Fragment {
     pub color: Color,
     /// True for `text-decoration: underline`. Paint draws a line below the text.
     pub underline: bool,
+    /// The `href` of the link that contains this text, if any.
+    pub link: Option<String>,
 }
 
 /// The font properties that change glyph shapes and widths.
@@ -228,6 +233,29 @@ impl LayoutBox {
         }
     }
 
+    /// Returns the link at the point `(x, y)`, if a linked text fragment covers it.
+    /// The browser uses this for clicks and for the mouse pointer shape.
+    ///
+    /// This is hit testing: find the item at a point. `(x, y)` is in page coordinates, so
+    /// the caller adds the scroll offset to the mouse position first. The search walks the
+    /// tree depth first, and returns the first match.
+    pub fn link_at(&self, x: f32, y: f32) -> Option<&str> {
+        for line in &self.lines {
+            // A line covers a horizontal band. Skip the lines above and below the point.
+            if y < line.rect.y || y >= line.rect.y + line.rect.height {
+                continue;
+            }
+            // In the band, only x decides. So the full height of the line is clickable,
+            // also above a small word.
+            for f in &line.fragments {
+                if x >= f.x && x < f.x + f.width {
+                    return f.link.as_deref();
+                }
+            }
+        }
+        self.children.iter().find_map(|c| c.link_at(x, y))
+    }
+
     /// Returns the tree as indented text, with the position and size of each box,
     /// line, and text fragment. `--dump-layout` uses this.
     ///
@@ -262,7 +290,7 @@ impl LayoutBox {
             for f in &line.fragments {
                 let _ = writeln!(
                     out,
-                    "{indent}    {:?}  x={} y={} w={}  {}px{}{}",
+                    "{indent}    {:?}  x={} y={} w={}  {}px{}{}{}",
                     f.text,
                     r1(f.x),
                     r1(f.y),
@@ -270,6 +298,9 @@ impl LayoutBox {
                     r1(f.font.size),
                     if f.font.bold { " bold" } else { "" },
                     if f.font.italic { " italic" } else { "" },
+                    f.link
+                        .as_ref()
+                        .map_or(String::new(), |l| format!("  -> {l}")),
                 );
             }
         }

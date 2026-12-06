@@ -31,8 +31,8 @@
 //! redraw, and the operating system sends a `RedrawRequested` event when it is time to
 //! draw. Many changes before that event give only one redraw.
 //!
-//! Cursor icons. When the mouse is over the address field, the cursor becomes an I-beam.
-//! The browser does a hit test to find what is at the mouse.
+//! Cursor icons. When the mouse is over a link, the cursor becomes a hand. Over text,
+//! it becomes an I-beam. The browser does a hit test to find what is at the mouse.
 //!
 //! Keyboard modifiers. Cmd, Shift, Option, and Control are "modifiers". `winit` sends
 //! their state in a separate event, so the app keeps the last state and reads it when
@@ -287,6 +287,7 @@ impl ApplicationHandler for App {
                     && let Some(state) = &self.state
                 {
                     state.window.set_cursor(match hover {
+                        Hover::Clickable => CursorIcon::Pointer,
                         Hover::Text => CursorIcon::Text,
                         Hover::Nothing => CursorIcon::Default,
                     });

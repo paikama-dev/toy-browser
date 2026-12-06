@@ -16,7 +16,7 @@
 //! All sizes are in CSS pixels.
 //!
 //! Hit testing: a click gives a point. `hit` finds the control under that point. A point
-//! below the bar belongs to the page.
+//! below the bar belongs to the page, and the browser does a second hit test on the layout.
 //!
 //! Address bar editing: a click selects all the text, so the first typed key replaces the
 //! URL. The field has no cursor movement; typing adds at the end.

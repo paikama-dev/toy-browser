@@ -79,6 +79,9 @@ pub struct StyledNode {
     pub style: ComputedStyle,
     /// The styled children. A child with `display: none` or a comment is not here.
     pub children: Vec<StyledNode>,
+    /// The `href` of the nearest `<a>` element that contains this node (or is this node).
+    /// A click on the text of this node follows the link.
+    pub link: Option<String>,
 }
 
 /// Makes the style tree for `document`. `sheets` lists each stylesheet with its origin.
@@ -96,12 +99,13 @@ pub fn style_tree(document: &Node, sheets: &[(Origin, &Stylesheet)]) -> StyledNo
     let children = document
         .children
         .iter()
-        .filter_map(|child| build(child, &root_style, &mut ancestors, sheets))
+        .filter_map(|child| build(child, &root_style, None, &mut ancestors, sheets))
         .collect();
     StyledNode {
         node: shallow_copy(document),
         style: root_style,
         children,
+        link: None,
     }
 }
 
@@ -115,11 +119,13 @@ fn shallow_copy(node: &Node) -> Node {
 
 /// Styles `node` and its subtree. Returns `None` if the node is not shown.
 ///
-/// `parent` is the computed style of the parent, for inheritance. `ancestors` lists the
-/// ancestor elements; the function pushes `node` before it styles the children, and pops it after.
+/// `parent` is the computed style of the parent, for inheritance. `parent_link` is the
+/// `href` of the nearest enclosing `<a>`. `ancestors` lists the ancestor elements; the
+/// function pushes `node` before it styles the children, and pops it after.
 fn build<'a>(
     node: &'a Node,
     parent: &ComputedStyle,
+    parent_link: Option<&str>,
     ancestors: &mut Vec<&'a Element>,
     sheets: &[(Origin, &Stylesheet)],
 ) -> Option<StyledNode> {
@@ -130,6 +136,7 @@ fn build<'a>(
                 node: shallow_copy(node),
                 style: ComputedStyle::inherit(parent),
                 children: Vec::new(),
+                link: parent_link.map(str::to_string),
             });
         }
         NodeKind::Element(e) => e,
@@ -145,12 +152,18 @@ fn build<'a>(
         return None;
     }
 
+    // An `<a href>` starts a new link. Other elements keep the link of their parent.
+    let link = match element.attr("href") {
+        Some(href) if element.tag == "a" => Some(href),
+        _ => parent_link,
+    };
+
     // The element is an ancestor of its children while we style them.
     ancestors.push(element);
     let children = node
         .children
         .iter()
-        .filter_map(|child| build(child, &style, ancestors, sheets))
+        .filter_map(|child| build(child, &style, link, ancestors, sheets))
         .collect();
     ancestors.pop();
 
@@ -158,6 +171,7 @@ fn build<'a>(
         node: shallow_copy(node),
         style,
         children,
+        link: link.map(str::to_string),
     })
 }
 

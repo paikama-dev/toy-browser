@@ -68,6 +68,7 @@ The terms that the code comments and the chapters use.
 - **Hit testing**: finding the object under a point, for example under the mouse pointer.
 - **Host header**: the request header that names the host (and a port that is not the default). One server can serve many sites.
 - **Host**: the name or the IP address of the server, for example `example.com`.
+- **href**: the attribute of a link that gives the URL to load, for example `href="/about"`.
 - **HTML comment**: text between `<!--` and `-->`. The browser does not show it.
 - **HTML**: the Hypertext Markup Language. It marks the parts of a page with tags, for example `<p>Hello</p>`.
 - **HTTP**: the Hypertext Transfer Protocol. A text protocol on top of TCP: the browser sends one request, and the server sends one response.
@@ -87,6 +88,7 @@ The terms that the code comments and the chapters use.
 - **Line box**: one line of inline content. It is as tall as its highest ascent plus its deepest descent.
 - **Line height**: the distance from one baseline to the next.
 - **Line wrapping**: breaking a long line of text into lines that fit in a width.
+- **Link**: an `<a>` element with an `href` attribute. A click on its text loads the URL in `href`.
 - **Location header**: the response header that gives the new URL of a redirect.
 - **Logical pixel**: a unit of size that is the same on each display. A logical pixel is also called a CSS pixel.
 - **Longhand property**: a property that sets one value, for example `margin-top`.
@@ -98,6 +100,7 @@ The terms that the code comments and the chapters use.
 - **Opacity**: how much a color covers the pixels below it, from 0 (invisible) to 255 (full cover).
 - **Origin**: the source of a stylesheet: the user agent (the browser), the author (the page), or the `style` attribute.
 - **Padding**: the space between the content area and the border of a box.
+- **Page coordinates**: a position from the top-left corner of the page. It does not change when the page scrolls.
 - **Paint order**: the order of the drawing commands. A later command draws over an earlier one.
 - **Paint**: the stage that changes the layout tree into drawing commands and runs them on the canvas.
 - **Path**: the part of a URL that names a resource on the server, for example `/docs/a.html`.
@@ -156,4 +159,5 @@ The terms that the code comments and the chapters use.
 - **Viewport**: the part of the window that shows the page. Its width is the width of the layout.
 - **Void element**: an element that has no end tag and no content, for example `<br>`, `<img>`, or `<meta>`.
 - **Whitespace collapsing**: showing each run of spaces, tabs, and line breaks as one space.
+- **Window coordinates**: a position from the top-left corner of the window. The mouse position uses them.
 - **Window surface**: the rectangle of pixels that a window shows. The program writes the pixels and presents them.

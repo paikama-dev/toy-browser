@@ -131,8 +131,8 @@ impl LineBuilder<'_> {
     /// Adds one inline node and all its descendants, in document order.
     fn add_node(&mut self, node: &StyledNode) {
         match &node.node.kind {
-            NodeKind::Text(text) if node.style.pre => self.add_pre_text(text, &node.style),
-            NodeKind::Text(text) => self.add_text(text, &node.style),
+            NodeKind::Text(text) if node.style.pre => self.add_pre_text(text, node),
+            NodeKind::Text(text) => self.add_text(text, node),
             // `<br>` ends the line. If the line is empty, it still has the height of the font.
             _ if node.node.tag() == Some("br") => self.finish_line(Some(font_style(&node.style))),
             // An inline element such as `<span>` makes no box. Its text children carry its
@@ -149,7 +149,7 @@ impl LineBuilder<'_> {
     ///
     /// Example: `"  one \n two"` gives the words `one` and `two`, with one space before
     /// each. The space before `one` shows only if a word comes before it on the line.
-    fn add_text(&mut self, text: &str, style: &ComputedStyle) {
+    fn add_text(&mut self, text: &str, node: &StyledNode) {
         // Whitespace at the start separates this text from the word before it, also when
         // that word is in another element: `<b>a</b> b`.
         if text.starts_with(is_html_whitespace) {
@@ -162,7 +162,7 @@ impl LineBuilder<'_> {
             if i > 0 {
                 self.pending_space = true;
             }
-            self.add_word(word, style, true);
+            self.add_word(word, node, true);
         }
         if text.ends_with(is_html_whitespace) {
             self.pending_space = true;
@@ -173,8 +173,8 @@ impl LineBuilder<'_> {
     ///
     /// Each segment between two newlines becomes one word that does not wrap. A long line
     /// in a `<pre>` overflows to the right, as in browsers.
-    fn add_pre_text(&mut self, text: &str, style: &ComputedStyle) {
-        let font = font_style(style);
+    fn add_pre_text(&mut self, text: &str, node: &StyledNode) {
+        let font = font_style(&node.style);
         // A tab becomes eight spaces. Real browsers move to the next tab stop, a multiple of
         // eight space widths. This toy does not count columns.
         for (i, segment) in text.replace('\t', "        ").split('\n').enumerate() {
@@ -183,7 +183,7 @@ impl LineBuilder<'_> {
                 self.finish_line(Some(font));
             }
             if !segment.is_empty() {
-                self.add_word(segment, style, false);
+                self.add_word(segment, node, false);
             }
         }
     }
@@ -192,7 +192,8 @@ impl LineBuilder<'_> {
     ///
     /// The word gets an x position relative to the line start. Its y position and baseline
     /// are set when the line is finished.
-    fn add_word(&mut self, word: &str, style: &ComputedStyle, wrap: bool) {
+    fn add_word(&mut self, word: &str, node: &StyledNode, wrap: bool) {
+        let style = &node.style;
         let font = font_style(style);
         // Measure the word: the sum of the advance widths of its glyphs at this size.
         let face = self.fonts.get(font.bold, font.italic);
@@ -222,6 +223,7 @@ impl LineBuilder<'_> {
                 font,
                 color: style.color,
                 underline: style.underline,
+                link: node.link.clone(),
             },
             space_before: space > 0.0,
         });
@@ -290,7 +292,8 @@ impl LineBuilder<'_> {
                 Some(last)
                     if last.font == f.font
                         && last.color == f.color
-                        && last.underline == f.underline =>
+                        && last.underline == f.underline
+                        && last.link == f.link =>
                 {
                     if word.space_before {
                         last.text.push(' ');
