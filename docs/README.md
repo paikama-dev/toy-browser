@@ -23,7 +23,7 @@ flowchart LR
     tok["HTML tokenizer"]
     tree["tree builder: DOM"]
     css["CSS parser"]
-    style["style: match, cascade, compute"]
+    styling["style: match, cascade, compute"]
     layout["layout: boxes"]
     paint["paint: display list"]
     images["image decoder"]
@@ -36,9 +36,9 @@ flowchart LR
     tok -->|tokens| tree
     tree -->|style elements| css
     fetch -->|link elements| css
-    tree -->|DOM| style
-    css -->|rules| style
-    style -->|style tree| layout
+    tree -->|DOM| styling
+    css -->|rules| styling
+    styling -->|style tree| layout
     fetch -->|img elements| images
     images -->|pixels and sizes| layout
     layout -->|layout tree| paint
